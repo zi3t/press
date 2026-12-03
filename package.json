@@ -12,6 +12,8 @@
     "build:press": "make -C src/press/c site"
   },
   "dependencies": {
-    "astro": "^7.3.3"
+    "@types/three": "^0.187.0",
+    "astro": "^7.3.3",
+    "three": "^0.187.0"
   }
 }
