@@ -34,6 +34,9 @@ export interface VolumeSpreadPage {
   readonly pageNumber?: string;
   readonly heading?: string;
   readonly subheading?: string;
+  readonly sectionHeading?: string;
+  readonly callout?: string;
+  readonly bullets?: readonly string[];
   readonly paragraphs?: readonly string[];
   readonly entries?: readonly { readonly label: string; readonly page: string; readonly group?: string }[];
   readonly caption?: string;
@@ -269,19 +272,32 @@ const rawDemoVolumes: readonly VolumeDefinition[] = [
           pageNumber: "16",
           paragraphs: [
             "Hold a freshly bound volume beneath a north-facing window and turn it five degrees. Long before you read a single word on the cover, your eye has catalogued the stiffness of the boards, the weave pitch of the buckram, and the crisp hollow of the French hinge.",
-            "Most digital books discard these cues in favor of glossy rectangles. Yet the information required to evoke genuine materiality is remarkably compact: a directional weave map, a subtle roughness contrast between cloth and stamped ink, and light that moves softly with the viewer's gaze.",
-            "When those three layers agree, the screen momentarily recedes and an object appears in its place."
-          ]
+            "Most digital books discard these cues in favor of glossy rectangles. Yet the information required to evoke genuine materiality is remarkably compact: a directional weave map, a subtle roughness contrast between cloth and stamped ink, and light that moves softly with the viewer's gaze."
+          ],
+          bullets: [
+            "Orthogonal warp-and-weft normal modulation across woven buckram",
+            "Smyth-sewn gull-wing paper curvature with raking gutter shadow",
+            "Micro-recessed blind debossing catching directional studio highlights",
+            "Two-tone hot-stamped metallic leaf separating diffuse and specular lobes"
+          ],
+          callout:
+            "“When light, paper tooth, and shadow agree on the physical geometry of a bound page, the glass screen recedes and an object appears in its place.”",
+          sectionHeading: "THE GRAMMAR OF BOUND PAPER",
+          caption:
+            "Uncoated 80gsm ivory stock scatters incident light across a broad Lambertian hemisphere while micro-fibers soften specular transitions across the spine arch. Unlike glossy coated magazines, book paper reveals form through gentle tonal roll-off rather than sharp reflections—especially where opposing leaves dip steeply into the sewn crease."
         },
         right: {
           kind: "chapter",
-          runningHead: "CHAPTER 01",
+          runningHead: "BUCKRAM & WEAVE",
           pageNumber: "17",
           heading: "Buckram & Weave",
           subheading: "How woven thread scatters grazing studio light",
           paragraphs: [
-            "Bookcloth is never truly matte. Its warp and weft threads form tiny cylindrical ridges that catch warm key light along one axis while dropping into soft shadow along the perpendicular axis.",
-            "By synthesizing orthogonal sinusoids modulated by subtle fiber jitter, we reproduce the tactile grain of starch-filled buckram procedurally—scaling effortlessly even when inspected beneath an optical loupe."
+            "Bookcloth is never truly matte. Its warp and weft threads form tiny cylindrical ridges that catch warm key light along one axis while dropping into soft shadow along the perpendicular axis. Rotate a buckram board slowly across a window sill and its apparent luminance shifts by nearly twenty percent.",
+            "By synthesizing orthogonal sinusoids modulated by subtle fiber jitter, we reproduce the tactile grain of starch-filled buckram procedurally—scaling effortlessly even when inspected beneath an optical loupe without multi-gigabyte photogrammetry scans.",
+            "Equally decisive is the transition where cloth wraps over millboard and turns inward onto the pastedown. That millimeter-wide rolled bevel catches a continuous specular rim that immediately signals thickness, stiffness, and weight.",
+            "Inside the boards, uncoated cotton-rag pages obey an entirely different optical regime. Their broad matte albedo lifts ambient bounce out of the spine valley, while fine horizontal sheet striations along the splayed fore-edge communicate the exact count and density of the signatures.",
+            "Taken together, cover cloth, pastedown, headband, and arched signatures form a coherent physical instrument—one whose beauty emerges from honest geometry and restrained studio lighting."
           ]
         }
       },

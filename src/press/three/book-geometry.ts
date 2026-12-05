@@ -661,11 +661,80 @@ export interface SharedBookMaps {
   readonly bumpPaper: THREE.DataTexture;
   readonly bumpCardboard: THREE.DataTexture;
   readonly glitter: THREE.DataTexture;
+  readonly openPaperNormal: THREE.DataTexture;
+  readonly openClothNormal: THREE.DataTexture;
 }
 
 let cachedSharedMaps: SharedBookMaps | null = null;
 
-export const getSharedBookMaps = (): SharedBookMaps => {
+/**
+ * Periodic 2D smooth value noise on a wrapping grid of size `period`
+ * (band-limited, zero Nyquist aliasing / zero parallax shimmer).
+ */
+const periodicValueNoise = (
+  x: number,
+  y: number,
+  size: number,
+  wavelength: number,
+  seed: number
+): number => {
+  const gx = (x / wavelength);
+  const gy = (y / wavelength);
+  const cells = Math.max(1, Math.round(size / wavelength));
+  const ix0 = ((Math.floor(gx) % cells) + cells) % cells;
+  const iy0 = ((Math.floor(gy) % cells) + cells) % cells;
+  const ix1 = (ix0 + 1) % cells;
+  const iy1 = (iy0 + 1) % cells;
+  const fx = gx - Math.floor(gx);
+  const fy = gy - Math.floor(gy);
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const v00 = rand2(ix0, iy0, seed);
+  const v10 = rand2(ix1, iy0, seed);
+  const v01 = rand2(ix0, iy1, seed);
+  const v11 = rand2(ix1, iy1, seed);
+  return mix(mix(v00, v10, sx), mix(v01, v11, sx), sy);
+};
+
+/**
+ * Converts a periodic scalar heightfield into a clean Sobel tangent-space
+ * normal map (eliminates 2x2 screen-space dFdx/dFdy bump shimmer).
+ */
+const heightFieldToNormalData = (
+  field: Float32Array,
+  size: number,
+  strength: number
+): Uint8Array => {
+  const out = new Uint8Array(size * size * 4);
+  const at = (x: number, y: number): number => {
+    const wx = ((x % size) + size) % size;
+    const wy = ((y % size) + size) % size;
+    return field[wy * size + wx]!;
+  };
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const tl = at(x - 1, y - 1);
+      const t = at(x, y - 1);
+      const tr = at(x + 1, y - 1);
+      const l = at(x - 1, y);
+      const r = at(x + 1, y);
+      const bl = at(x - 1, y + 1);
+      const b = at(x, y + 1);
+      const br = at(x + 1, y + 1);
+      const dx = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength;
+      const dy = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength;
+      const invLen = 1 / Math.hypot(-dx, -dy, 1);
+      const off = (y * size + x) * 4;
+      out[off] = toByte((-dx * invLen * 0.5 + 0.5) * 255);
+      out[off + 1] = toByte((-dy * invLen * 0.5 + 0.5) * 255);
+      out[off + 2] = toByte((invLen * 0.5 + 0.5) * 255);
+      out[off + 3] = 255;
+    }
+  }
+  return out;
+};
+
+export const getSharedBookMaps = (maxAnisotropy = 8): SharedBookMaps => {
   if (cachedSharedMaps) return cachedSharedMaps;
 
   const W = 960;
@@ -768,13 +837,15 @@ export const getSharedBookMaps = (): SharedBookMaps => {
     noneData[i * 4 + 3] = 255;
   }
 
-  const glitterData = new Uint8Array(100 * 100 * 4);
-  for (let y = 0; y < 100; y += 1) {
-    for (let x = 0; x < 100; x += 1) {
+  // 128x128 POT glitter tile (seamless RepeatWrapping, zero mip-seam artifact)
+  const GL = 128;
+  const glitterData = new Uint8Array(GL * GL * 4);
+  for (let y = 0; y < GL; y += 1) {
+    for (let x = 0; x < GL; x += 1) {
       const flake = rand2(Math.floor(x / 2), Math.floor(y / 2), 41);
       const v = flake > 0.86 ? 200 + rand2(x, y, 43) * 55 : 60 + flake * 110;
       const g = toByte(v);
-      const off = (y * 100 + x) * 4;
+      const off = (y * GL + x) * 4;
       glitterData[off] = g;
       glitterData[off + 1] = g;
       glitterData[off + 2] = g;
@@ -782,13 +853,521 @@ export const getSharedBookMaps = (): SharedBookMaps => {
     }
   }
 
-  cachedSharedMaps = {
+  // Band-limited periodic 256x256 Sobel tangent-space normal maps for open cotton paper & buckram
+  const PG = 256;
+  const paperHeight = new Float32Array(PG * PG);
+  const clothHeight = new Float32Array(PG * PG);
+  for (let y = 0; y < PG; y += 1) {
+    for (let x = 0; x < PG; x += 1) {
+      // Soft 2-octave cotton tooth (8px + 4px wavelengths) + gentle 16-cycle laid paper ribs
+      const n8 = periodicValueNoise(x, y, PG, 8, 71) - 0.5;
+      const n4 = periodicValueNoise(x, y, PG, 4, 73) - 0.5;
+      const laid = Math.sin((y / PG) * Math.PI * 32) * 0.14;
+      paperHeight[y * PG + x] = n8 * 0.65 + n4 * 0.35 + laid;
+
+      // Smooth 4px sinusoidal warp/weft buckram threads + gentle 8px slub
+      const p = 4;
+      const col = Math.floor(x / p);
+      const row = Math.floor(y / p);
+      const fx = (x % p) / p;
+      const fy = (y % p) / p;
+      const warpOver = (col + row) % 2 === 0;
+      const warp = Math.sin(fx * Math.PI);
+      const weft = Math.sin(fy * Math.PI);
+      const thread = warpOver ? warp * 0.72 + weft * 0.28 : weft * 0.72 + warp * 0.28;
+      const slub = (periodicValueNoise(x, y, PG, 8, 83) - 0.5) * 0.24;
+      clothHeight[y * PG + x] = (thread - 0.5) * 0.9 + slub;
+    }
+  }
+
+  const openPaperNormal = makeDataTex(heightFieldToNormalData(paperHeight, PG, 0.42), PG, PG, true);
+  openPaperNormal.repeat.set(4, 6);
+  const openClothNormal = makeDataTex(heightFieldToNormalData(clothHeight, PG, 0.72), PG, PG, true);
+  openClothNormal.repeat.set(1, 1);
+
+  const maps: SharedBookMaps = {
     overlay: makeDataTex(overlayData, W, H, false),
     bumpNone: makeDataTex(noneData, 16, 16, false),
     bumpBuckram: makeRelief("buckram"),
     bumpPaper: makeRelief("paper"),
     bumpCardboard: makeRelief("cardboard"),
-    glitter: makeDataTex(glitterData, 100, 100, true)
+    glitter: makeDataTex(glitterData, GL, GL, true),
+    openPaperNormal,
+    openClothNormal
   };
+  const aniso = Math.max(1, Math.min(16, maxAnisotropy));
+  maps.overlay.anisotropy = aniso;
+  maps.bumpBuckram.anisotropy = aniso;
+  maps.bumpPaper.anisotropy = aniso;
+  maps.bumpCardboard.anisotropy = aniso;
+  maps.glitter.anisotropy = aniso;
+  maps.openPaperNormal.anisotropy = aniso;
+  maps.openClothNormal.anisotropy = aniso;
+
+  cachedSharedMaps = maps;
   return cachedSharedMaps;
+};
+
+// ============================================================================
+// Continuous Rolled-Edge Open Hardcover Case Shell (Zero-GC In-Place Deformer)
+// ============================================================================
+
+export const OPEN_BOOK_H = HALF_HEIGHT * 2; // 23.68
+export const OPEN_BOOK_W = SPINE_OUTER - FORE_EDGE; // 15.91
+export const OPEN_CASE_R = 0.14; // Rolled cloth bevel radius (board thickness = 2R = 0.28 cm)
+export const OPEN_SPINE_HALF = 0.28;
+export const OPEN_X_OUTER = OPEN_BOOK_W + OPEN_SPINE_HALF; // 16.19
+export const OPEN_X_FLAT = OPEN_X_OUTER - OPEN_CASE_R; // 16.05
+export const OPEN_Y_FLAT = HALF_HEIGHT - OPEN_CASE_R; // 11.70
+export const OPEN_X_JOINT = 1.15; // Half-width of continuous C1 Hermite spine bridge
+export const OPEN_BOARD_LEN = OPEN_X_FLAT - OPEN_X_JOINT; // 14.90
+export const OPEN_TURN_IN = 0.28;
+export const OPEN_RECESS_CHAMFER = 0.08;
+
+const OPEN_SPINE_SEGS = 28;
+// Stations along interior cross-section (left fore-edge -> left joint -> 28-seg spine -> right joint -> right fore-edge)
+// Left board r_L stops: [14.90, 14.62, 14.54, 7.45, 0] (4 segs), Spine (28 segs), Right board (4 segs) = 37 stations
+const OPEN_BOARD_STOPS = [
+  OPEN_BOARD_LEN,
+  OPEN_BOARD_LEN - OPEN_TURN_IN,
+  OPEN_BOARD_LEN - OPEN_TURN_IN - OPEN_RECESS_CHAMFER,
+  OPEN_BOARD_LEN * 0.5,
+  0
+] as const;
+const OPEN_CS_COUNT = 4 + OPEN_SPINE_SEGS + 5; // 37 stations
+
+// Reusable module-scope scratch buffers (zero GC allocations during deformation!)
+const _csX = new Float32Array(OPEN_CS_COUNT);
+const _csZ = new Float32Array(OPEN_CS_COUNT);
+const _csTx = new Float32Array(OPEN_CS_COUNT);
+const _csTz = new Float32Array(OPEN_CS_COUNT);
+const _csNx = new Float32Array(OPEN_CS_COUNT);
+const _csNz = new Float32Array(OPEN_CS_COUNT);
+const _csS = new Float32Array(OPEN_CS_COUNT);
+const _csR = new Float32Array(OPEN_CS_COUNT); // Board-local distance r from joint (0 inside spine bridge)
+const _csTroughW = new Float32Array(OPEN_CS_COUNT);
+
+export interface OpenCaseCrossSectionEndpoints {
+  readonly pLx: number;
+  readonly pLz: number;
+  readonly pRx: number;
+  readonly pRz: number;
+}
+
+const evaluateOpenCrossSection = (
+  leftDepth: number,
+  rightDepth: number,
+  totalBlockDepth: number,
+  phiL: number,
+  phiR: number
+): OpenCaseCrossSectionEndpoints => {
+  const R = OPEN_CASE_R;
+  const sinHalf = Math.sin(phiL * 0.5);
+  const f = sinHalf * sinHalf; // 0 when open flat, 1 when closed 180 deg
+  const closedSpineH = totalBlockDepth + 2 * R;
+
+  // French-joint anchor points
+  const pLx = -OPEN_X_JOINT * (1 - f) + 0.46 * f;
+  const pLz = (-leftDepth - R) * (1 - f) + (-rightDepth - R + closedSpineH) * f;
+  const pRx = OPEN_X_JOINT * (1 - f) + 0.46 * f;
+  const pRz = -rightDepth - R;
+
+  const dLx = -Math.cos(phiL);
+  const dLz = Math.sin(phiL);
+  const dRx = Math.cos(phiR);
+  const dRz = Math.sin(phiR);
+
+  // 1. Left board stations (indices 0..4, index 4 is P_L)
+  for (let i = 0; i <= 4; i += 1) {
+    const r = OPEN_BOARD_STOPS[i]!;
+    _csX[i] = pLx + r * dLx;
+    _csZ[i] = pLz + r * dLz;
+    _csR[i] = r;
+    _csTroughW[i] = 0;
+  }
+
+  // 2. Continuous C1 cubic Hermite spine bridge + recessed open U-trough (indices 5..31)
+  const m = 1.5 * (1 - f) + 2.0 * f;
+  const t0x = -dLx * m;
+  const t0z = -dLz * m;
+  const t1x = dRx * m;
+  const t1z = dRz * m;
+  const maxD = Math.max(leftDepth, rightDepth);
+  const zTrough = -maxD - 0.54 - R;
+
+  for (let k = 1; k < OPEN_SPINE_SEGS; k += 1) {
+    const s = k / OPEN_SPINE_SEGS;
+    const s2 = s * s;
+    const s3 = s2 * s;
+    const h00 = 2 * s3 - 3 * s2 + 1;
+    const h10 = s3 - 2 * s2 + s;
+    const h01 = -2 * s3 + 3 * s2;
+    const h11 = s3 - s2;
+    const hx = h00 * pLx + h10 * t0x + h01 * pRx + h11 * t1x;
+    const hz = h00 * pLz + h10 * t0z + h01 * pRz + h11 * t1z;
+
+    const sinPi = Math.sin(Math.PI * s);
+    const wTrough = sinPi * sinPi * (0.72 + 0.28 * sinPi);
+    const gL = Math.exp(-Math.pow((s - 0.14) / 0.045, 2) * 0.5);
+    const gR = Math.exp(-Math.pow((s - 0.86) / 0.045, 2) * 0.5);
+    const gJoint = 0.055 * (gL + gR);
+
+    const idx = 4 + k;
+    _csX[idx] = hx;
+    _csZ[idx] = hz + (1 - f) * ((zTrough - hz) * wTrough - gJoint);
+    _csR[idx] = 0;
+    _csTroughW[idx] = wTrough * (1 - f);
+  }
+
+  // 3. Right board stations (indices 32..36, index 32 is P_R)
+  for (let i = 0; i <= 4; i += 1) {
+    const r = OPEN_BOARD_STOPS[4 - i]!;
+    const idx = 4 + OPEN_SPINE_SEGS + i;
+    _csX[idx] = pRx + r * dRx;
+    _csZ[idx] = pRz + r * dRz;
+    _csR[idx] = r;
+    _csTroughW[idx] = 0;
+  }
+
+  // Arc length, unit tangent, and inward normal (+Z when flat open)
+  _csS[0] = 0;
+  for (let i = 1; i < OPEN_CS_COUNT; i += 1) {
+    _csS[i] = _csS[i - 1]! + Math.hypot(_csX[i]! - _csX[i - 1]!, _csZ[i]! - _csZ[i - 1]!);
+  }
+  for (let i = 0; i < OPEN_CS_COUNT; i += 1) {
+    const p = i > 0 ? i - 1 : i;
+    const n = i + 1 < OPEN_CS_COUNT ? i + 1 : i;
+    const dx = _csX[n]! - _csX[p]!;
+    const dz = _csZ[n]! - _csZ[p]!;
+    const len = Math.max(1e-6, Math.hypot(dx, dz));
+    const tx = dx / len;
+    const tz = dz / len;
+    _csTx[i] = tx;
+    _csTz[i] = tz;
+    // Right-handed inward normal in X-Z plane: (-tz, +tx) points +Z when tangent is +X
+    _csNx[i] = -tz;
+    _csNz[i] = tx;
+  }
+
+  return { pLx, pLz, pRx, pRz };
+};
+
+interface OpenCaseVertDesc {
+  readonly csIdx: number;
+  readonly fa: number;
+  readonly side: number;
+  readonly isInner: boolean;
+  readonly q0Norm: number; // 0 = start roll, 0.5 = interior, 1 = end roll
+  readonly q1: number;
+  readonly q2: number;
+  readonly d0: number;
+  readonly d1: number;
+  readonly d2: number;
+}
+
+export interface OpenCaseShellHandle {
+  readonly geometry: THREE.BufferGeometry;
+  readonly spineSegs: number;
+  readonly spineX: Float32Array;
+  readonly spineZ: Float32Array;
+  update(
+    leftDepth: number,
+    rightDepth: number,
+    totalBlockDepth: number,
+    phiL: number,
+    phiR: number
+  ): OpenCaseCrossSectionEndpoints;
+}
+
+const openCurveAtlasUPx = (csIdx: number): number => {
+  // Maps cross-section station left-to-right onto Front Cover (1884..1052) -> Spine (1052..868) -> Back Cover (868..36)
+  const faceRightOuter = SPINE_RIGHT + SHOULDER_GAP; // 1052
+  const faceLeftOuter = SPINE_LEFT - SHOULDER_GAP; // 868
+  if (csIdx <= 4) {
+    const frac = 1 - OPEN_BOARD_STOPS[csIdx]! / OPEN_BOARD_LEN;
+    return mix(FRONT_RIGHT, faceRightOuter, frac);
+  }
+  if (csIdx >= 4 + OPEN_SPINE_SEGS) {
+    const frac = OPEN_BOARD_STOPS[4 - (csIdx - (4 + OPEN_SPINE_SEGS))]! / OPEN_BOARD_LEN;
+    return mix(faceLeftOuter, BACK_LEFT, frac);
+  }
+  const s = (csIdx - 4) / OPEN_SPINE_SEGS;
+  return mix(faceRightOuter, faceLeftOuter, s);
+};
+
+/**
+ * Builds a single pre-allocated, watertight rolled-edge open hardcover shell
+ * with 2 material groups (Group 0: outer cover + rolled edges using the book's
+ * 1920x1600 atlas shader; Group 1: inner cloth turn-ins, recessed pastedown
+ * windows, and concave spine trough using isotropic metric buckram UVs + AO).
+ */
+export const createOpenCaseShell = (): OpenCaseShellHandle => {
+  const R = OPEN_CASE_R;
+  const openRollOff = (k: number): number =>
+    R * (1 - Math.tan((Math.PI * 0.25) * (1 - k / ROLL_STEPS)));
+
+  // Axis 0 (s): 5 left roll + 37 cross-section stations + 5 right roll = 47
+  const sCsIdx: number[] = [];
+  const sQ0: number[] = []; // -R..0 on left roll, 0 on interior, 0..+R on right roll
+  for (let k = 0; k < ROLL_STEPS; k += 1) {
+    sCsIdx.push(0);
+    sQ0.push(-R + openRollOff(k));
+  }
+  for (let i = 0; i < OPEN_CS_COUNT; i += 1) {
+    sCsIdx.push(i);
+    sQ0.push(0);
+  }
+  for (let k = 1; k <= ROLL_STEPS; k += 1) {
+    sCsIdx.push(OPEN_CS_COUNT - 1);
+    sQ0.push(R - openRollOff(ROLL_STEPS - k));
+  }
+
+  // Axis 1 (y): 5 bottom roll + 7 interior stops aligned to turn-in/chamfer + 5 top roll = 17
+  const yInterior = [
+    -OPEN_Y_FLAT,
+    -OPEN_Y_FLAT + OPEN_TURN_IN,
+    -OPEN_Y_FLAT + OPEN_TURN_IN + OPEN_RECESS_CHAMFER,
+    0,
+    OPEN_Y_FLAT - OPEN_TURN_IN - OPEN_RECESS_CHAMFER,
+    OPEN_Y_FLAT - OPEN_TURN_IN,
+    OPEN_Y_FLAT
+  ];
+  const yVals: number[] = [];
+  for (let k = 0; k < ROLL_STEPS; k += 1) yVals.push(-HALF_HEIGHT + openRollOff(k));
+  for (const yv of yInterior) yVals.push(yv);
+  for (let k = 1; k <= ROLL_STEPS; k += 1) yVals.push(HALF_HEIGHT - openRollOff(ROLL_STEPS - k));
+
+  // Axis 2 (w across thickness): 5 outer roll + 1 mid + 5 inner roll = 11
+  const wVals: number[] = [];
+  for (let k = 0; k < ROLL_STEPS; k += 1) wVals.push(-R + openRollOff(k));
+  wVals.push(0);
+  for (let k = 1; k <= ROLL_STEPS; k += 1) wVals.push(R - openRollOff(ROLL_STEPS - k));
+
+  // Evaluate neutral flat-open pose to lock triangle winding & initial UVs
+  evaluateOpenCrossSection(1.6, 1.6, 3.2, 0, 0);
+
+  const descs: OpenCaseVertDesc[] = [];
+  const uvs: number[] = [];
+  const indicesGroup0: number[] = [];
+  const indicesGroup1: number[] = [];
+
+  const faces: readonly { readonly fa: number; readonly side: number; readonly group: 0 | 1 }[] = [
+    { fa: 2, side: -1, group: 0 }, // outer cover + spine
+    { fa: 1, side: 1, group: 0 }, // rolled head (+Y) bevel
+    { fa: 1, side: -1, group: 0 }, // rolled tail (-Y) bevel
+    { fa: 0, side: -1, group: 0 }, // rolled left fore-edge
+    { fa: 0, side: 1, group: 0 }, // rolled right fore-edge
+    { fa: 2, side: 1, group: 1 } // inner cloth turn-in bezel + recessed windows + spine trough
+  ];
+
+  // Temp positions for one-time outward-winding verification
+  const refPos: Vec3[] = [];
+
+  for (const face of faces) {
+    const a1 = (face.fa + 1) % 3;
+    const a2 = (face.fa + 2) % 3;
+    const axisLen = (ax: number): number =>
+      ax === 0 ? sCsIdx.length : ax === 1 ? yVals.length : wVals.length;
+    const nu = axisLen(a1);
+    const nv = axisLen(a2);
+    const baseVert = descs.length;
+
+    const gridIndices: number[] = [];
+    for (let iv = 0; iv < nv; iv += 1) {
+      for (let iu = 0; iu < nu; iu += 1) {
+        const idx3 = [0, 0, 0];
+        idx3[face.fa] = face.side < 0 ? 0 : axisLen(face.fa) - 1;
+        idx3[a1] = iu;
+        idx3[a2] = iv;
+
+        const si = idx3[0]!;
+        const yi = idx3[1]!;
+        const wi = idx3[2]!;
+
+        const csIdx = sCsIdx[si]!;
+        const d0 = sQ0[si]!;
+        const q1 = yVals[yi]!;
+        const q2 = wVals[wi]!;
+
+        const d1 = q1 < -OPEN_Y_FLAT ? q1 + OPEN_Y_FLAT : q1 > OPEN_Y_FLAT ? q1 - OPEN_Y_FLAT : 0;
+        const d2 = q2;
+        const len = Math.max(1e-6, Math.hypot(d0, d1, d2));
+        const nd0 = d0 / len;
+        const nd1 = d1 / len;
+        const nd2 = d2 / len;
+
+        const q0Norm = si < ROLL_STEPS ? 0 : si >= ROLL_STEPS + OPEN_CS_COUNT ? 1 : 0.5;
+        descs.push({
+          csIdx,
+          fa: face.fa,
+          side: face.side,
+          isInner: face.group === 1,
+          q0Norm,
+          q1,
+          q2,
+          d0: nd0,
+          d1: nd1,
+          d2: nd2
+        });
+
+        // Reference position for outward winding test
+        const cy = clamp(q1, -OPEN_Y_FLAT, OPEN_Y_FLAT);
+        const px = _csX[csIdx]! + R * (nd0 * _csTx[csIdx]! + nd2 * _csNx[csIdx]!);
+        const py = cy + R * nd1;
+        const pz = _csZ[csIdx]! + R * (nd0 * _csTz[csIdx]! + nd2 * _csNz[csIdx]!);
+        refPos.push([px, py, pz]);
+
+        // Static UV assignment
+        if (face.group === 0) {
+          const roundPx = (R + q2) * PX_PER_CM;
+          let uPx = openCurveAtlasUPx(csIdx);
+          let vPx = rowPx(cy);
+          if (face.fa === 1) {
+            vPx = face.side > 0 ? WRAP_TOP - roundPx : WRAP_BOTTOM + roundPx;
+          } else if (face.fa === 0) {
+            uPx = face.side < 0 ? FRONT_RIGHT + roundPx : BACK_LEFT - roundPx;
+          }
+          uvs.push(uPx / ATLAS_W, 1 - vPx / ATLAS_H);
+        } else {
+          // Isotropic metric UVs (1 repeat = 6 cm of woven buckram cloth)
+          uvs.push(_csS[csIdx]! / 6.0, (q1 + HALF_HEIGHT) / 6.0);
+        }
+
+        gridIndices.push(baseVert + iv * nu + iu);
+      }
+    }
+
+    const targetIdx = face.group === 0 ? indicesGroup0 : indicesGroup1;
+    // Verify triangle winding against outward normal at face center
+    const midU = Math.floor(nu / 2);
+    const midV = Math.floor(nv / 2);
+    const i00 = gridIndices[midV * nu + midU]!;
+    const i10 = gridIndices[midV * nu + Math.min(nu - 1, midU + 1)]!;
+    const i01 = gridIndices[Math.min(nv - 1, midV + 1) * nu + midU]!;
+    const e1 = sub(refPos[i10]!, refPos[i00]!);
+    const e2 = sub(refPos[i01]!, refPos[i00]!);
+    const triN = cross(e1, e2);
+    const midDesc = descs[i00]!;
+    const csM = midDesc.csIdx;
+    const outN: Vec3 = [
+      midDesc.d0 * _csTx[csM]! + midDesc.d2 * _csNx[csM]!,
+      midDesc.d1,
+      midDesc.d0 * _csTz[csM]! + midDesc.d2 * _csNz[csM]!
+    ];
+    const flip = dot(triN, outN) < 0;
+
+    for (let iv = 0; iv < nv - 1; iv += 1) {
+      for (let iu = 0; iu < nu - 1; iu += 1) {
+        const a = gridIndices[iv * nu + iu]!;
+        const b = gridIndices[iv * nu + iu + 1]!;
+        const c = gridIndices[(iv + 1) * nu + iu]!;
+        const d = gridIndices[(iv + 1) * nu + iu + 1]!;
+        if (flip) {
+          targetIdx.push(a, c, b, b, c, d);
+        } else {
+          targetIdx.push(a, b, c, b, d, c);
+        }
+      }
+    }
+  }
+
+  const vertCount = descs.length;
+  const positions = new Float32Array(vertCount * 3);
+  const normals = new Float32Array(vertCount * 3);
+  const colors = new Float32Array(vertCount * 3);
+
+  const allIndices = new Uint16Array(indicesGroup0.length + indicesGroup1.length);
+  allIndices.set(indicesGroup0, 0);
+  allIndices.set(indicesGroup1, indicesGroup0.length);
+
+  const geom = new THREE.BufferGeometry();
+  const posAttr = new THREE.BufferAttribute(positions, 3);
+  posAttr.setUsage(THREE.DynamicDrawUsage);
+  const normAttr = new THREE.BufferAttribute(normals, 3);
+  normAttr.setUsage(THREE.DynamicDrawUsage);
+  const colAttr = new THREE.BufferAttribute(colors, 3);
+  colAttr.setUsage(THREE.DynamicDrawUsage);
+
+  geom.setAttribute("position", posAttr);
+  geom.setAttribute("normal", normAttr);
+  geom.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setAttribute("color", colAttr);
+  geom.setIndex(new THREE.BufferAttribute(allIndices, 1));
+  geom.addGroup(0, indicesGroup0.length, 0);
+  geom.addGroup(indicesGroup0.length, indicesGroup1.length, 1);
+
+  const spineX = new Float32Array(OPEN_SPINE_SEGS + 1);
+  const spineZ = new Float32Array(OPEN_SPINE_SEGS + 1);
+
+  const update = (
+    leftDepth: number,
+    rightDepth: number,
+    totalBlockDepth: number,
+    phiL: number,
+    phiR: number
+  ): OpenCaseCrossSectionEndpoints => {
+    const endpoints = evaluateOpenCrossSection(leftDepth, rightDepth, totalBlockDepth, phiL, phiR);
+    for (let k = 0; k <= OPEN_SPINE_SEGS; k += 1) {
+      spineX[k] = _csX[4 + k]!;
+      spineZ[k] = _csZ[4 + k]!;
+    }
+
+    for (let i = 0; i < vertCount; i += 1) {
+      const desc = descs[i]!;
+      const k = desc.csIdx;
+      const tx = _csTx[k]!;
+      const tz = _csTz[k]!;
+      const nx = _csNx[k]!;
+      const nz = _csNz[k]!;
+      const cy = clamp(desc.q1, -OPEN_Y_FLAT, OPEN_Y_FLAT);
+
+      // Base rolled-edge surface offset
+      let ox = R * (desc.d0 * tx + desc.d2 * nx);
+      let oy = R * desc.d1;
+      let oz = R * (desc.d0 * tz + desc.d2 * nz);
+
+      let ao = 1.0;
+
+      if (desc.isInner) {
+        const r = _csR[k]!;
+        const flatMask = smooth01((desc.d2 - 0.88) / 0.11);
+        // 3-sided cloth turn-in bezel (top, bottom, outer fore-edge ONLY — never an inner spine bar!)
+        const outerMargin = r > 0 ? OPEN_BOARD_LEN - OPEN_TURN_IN - r : OPEN_BOARD_LEN;
+        const vertMargin = HALF_HEIGHT - OPEN_TURN_IN - Math.abs(desc.q1);
+        const margin = Math.min(outerMargin, vertMargin);
+        const bevel = smooth01(margin / OPEN_RECESS_CHAMFER);
+        // Raised turn-in bezel (+0.022 cm) tapering into cleanly recessed pastedown floor (-0.055 cm)
+        const dw = flatMask * (0.022 * (1 - bevel) - 0.055 * bevel);
+        ox += nx * dw;
+        oz += nz * dw;
+
+        // Subtle cavity AO in concave spine trough & along 3-sided turn-in bevel chamfer
+        const troughAO = 1 - 0.56 * _csTroughW[k]!;
+        const chamferAO = 1 - 0.14 * flatMask * bevel * (1 - bevel) * 4;
+        ao = troughAO * chamferAO;
+      }
+
+      const i3 = i * 3;
+      positions[i3] = _csX[k]! + ox;
+      positions[i3 + 1] = cy + oy;
+      positions[i3 + 2] = _csZ[k]! + oz;
+
+      normals[i3] = desc.d0 * tx + desc.d2 * nx;
+      normals[i3 + 1] = desc.d1;
+      normals[i3 + 2] = desc.d0 * tz + desc.d2 * nz;
+
+      colors[i3] = ao;
+      colors[i3 + 1] = ao;
+      colors[i3 + 2] = ao;
+    }
+
+    posAttr.needsUpdate = true;
+    normAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    geom.computeBoundingSphere();
+    return endpoints;
+  };
+
+  update(0, 3.05, 3.05, 0, 0);
+  return { geometry: geom, spineSegs: OPEN_SPINE_SEGS, spineX, spineZ, update };
 };

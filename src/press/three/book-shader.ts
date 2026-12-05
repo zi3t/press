@@ -44,6 +44,9 @@ export interface BookAtlasTextures {
   readonly foil: THREE.CanvasTexture;
   readonly gloss: THREE.CanvasTexture;
   readonly endpaper: THREE.CanvasTexture;
+  readonly leftPastedown: THREE.CanvasTexture;
+  readonly rightPastedown: THREE.CanvasTexture;
+  readonly boardCloth: THREE.CanvasTexture;
   readonly pageEdges: THREE.CanvasTexture;
   readonly headband: THREE.CanvasTexture;
   dispose(): void;
@@ -99,6 +102,20 @@ void main() {
 
   vNormal = normalize(normalMatrix * nrm);
   vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+  vViewPosition = -mvPosition.xyz;
+  gl_Position = projectionMatrix * mvPosition;
+}
+`;
+
+const OPEN_CASE_VERT = /* glsl */ `
+varying vec2 vUv;
+varying vec3 vViewPosition;
+varying vec3 vNormal;
+
+void main() {
+  vUv = uv;
+  vNormal = normalize(normalMatrix * normal);
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
   vViewPosition = -mvPosition.xyz;
   gl_Position = projectionMatrix * mvPosition;
 }
@@ -168,26 +185,28 @@ vec3 BRDF_BlinnPhong(vec3 lightDir, vec3 viewDir, vec3 normal, vec3 specularColo
   return F * (0.25 * D);
 }
 
-float relief(vec2 uv) {
+float relief(vec2 uv, float baseFade) {
   float filled = saturate(saturate(texture2D(foilMap, uv).r * foilOpacity) + texture2D(glossMap, uv).r * glossOpacity);
-  float cloth = (texture2D(bumpMapBase, uv).r - 0.5) * bumpScaleBase * (1.0 - filled);
+  float cloth = (texture2D(bumpMapBase, uv).r - 0.5) * bumpScaleBase * baseFade * (1.0 - filled);
   float pressed = (texture2D(bumpMapCustom, uv).r - 0.5) * bumpScaleCustom;
   return cloth + pressed;
 }
 
-// Mikkelsen (2010) screen-space derivative bump mapping
-vec3 reliefNormal(vec3 normal) {
+// Mikkelsen (2010) screen-space derivative bump mapping with footprint anti-aliasing
+vec3 reliefNormal(vec3 normal, float uvFootprint) {
+  float baseFade = 1.0 - smoothstep(0.0012, 0.0042, uvFootprint);
   vec3 position = -vViewPosition;
   vec3 dpx = dFdx(position);
   vec3 dpy = dFdy(position);
   vec3 r1 = cross(dpy, normal);
   vec3 r2 = cross(normal, dpx);
   float det = dot(dpx, r1);
-  float h = relief(vUv);
-  float dhx = relief(vUv + dFdx(vUv)) - h;
-  float dhy = relief(vUv + dFdy(vUv)) - h;
-  vec3 slope = sign(det) * (dhx * r1 + dhy * r2);
-  return normalize(abs(det) * normal - slope);
+  float absDet = max(abs(det), 1e-6);
+  float h = relief(vUv, baseFade);
+  float dhx = relief(vUv + dFdx(vUv), baseFade) - h;
+  float dhy = relief(vUv + dFdy(vUv), baseFade) - h;
+  vec3 slope = (det < 0.0 ? -1.0 : 1.0) * (dhx * r1 + dhy * r2);
+  return normalize(absDet * normal - slope);
 }
 
 float hash21(vec2 p) {
@@ -209,7 +228,8 @@ void addLight(vec3 lightDir, vec3 color, vec3 normal, vec3 viewDir, Surface s, i
 }
 
 void main() {
-  vec3 normal = reliefNormal(normalize(vNormal));
+  float uvFootprint = max(length(dFdx(vUv)), length(dFdy(vUv)));
+  vec3 normal = reliefNormal(normalize(vNormal), uvFootprint);
   vec3 viewDir = normalize(vViewPosition);
   float facing = saturate(dot(normal, viewDir));
 
@@ -228,10 +248,11 @@ void main() {
   // Lacquer gloss
   float gloss = texture2D(glossMap, vUv).r * glossOpacity;
 
-  // Micro-flake glitter
+  // Micro-flake glitter (seamless RepeatWrapping without fract() mip seam + footprint fade)
   vec2 flakeCell = floor(vUv * 3000.0);
-  float flake = texture2D(glitterMap, fract(vUv * 30.0)).r;
-  float glitter = glitterOpacity * smoothstep(0.7, 0.9, flake);
+  float flake = texture2D(glitterMap, vUv * 30.0).r;
+  float glitterFade = 1.0 - smoothstep(0.00045, 0.0020, uvFootprint);
+  float glitter = glitterOpacity * glitterFade * smoothstep(0.7, 0.9, flake);
   vec3 jitter = vec3(hash21(flakeCell), hash21(flakeCell + 17.0), hash21(flakeCell + 43.0)) - 0.5;
   vec3 flakeNormal = normalize(normal + jitter * 0.9);
 
@@ -271,9 +292,11 @@ void main() {
     vec3 halfM = normalize(mouseDir + viewDir);
     float dotNHm = saturate(dot(normal, halfM));
     float sweep = pow(dotNHm, 5.0) * mouseAtten;
-    // Soft pale cyan-blush-champagne iridescent sheen like coated editorial stock
+    // Keep iridescence restrained to metallic foil & coated lacquer; matte buckram stays natural
     vec3 irid = 0.52 + 0.48 * cos(6.28318 * (dotNHm * 1.15 + vUv.x * 0.4 + vec3(0.05, 0.36, 0.68)));
-    prismSheen = mix(vec3(1.0), irid, 0.62) * sweep * (0.20 + foil * 0.28 + gloss * 0.16);
+    float coatMask = saturate(foil + gloss * 0.6);
+    vec3 sheenTint = mix(vec3(1.0, 0.985, 0.96), irid, coatMask * 0.62);
+    prismSheen = sheenTint * sweep * (0.04 + foil * 0.28 + gloss * 0.15);
   }
 
   vec3 color = diffuse + shine + prismSheen;
@@ -452,6 +475,17 @@ export const createBookShaderMaterial = (
       uMouseLightStrength: { value: 0 }
     }
   });
+};
+
+export const createOpenCaseOuterMaterial = (
+  volume: VolumeDefinition,
+  atlas: BookAtlasTextures,
+  shared: SharedBookMaps
+): THREE.ShaderMaterial => {
+  const mat = createBookShaderMaterial(volume, atlas, shared);
+  mat.vertexShader = OPEN_CASE_VERT;
+  mat.needsUpdate = true;
+  return mat;
 };
 
 export interface BookLightRigInput {

@@ -33,9 +33,72 @@ const smoothstep = (edge0: number, edge1: number, x: number): number => {
   const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
   return t * t * (3 - 2 * t);
 };
+const smootherstep = (edge0: number, edge1: number, x: number): number => {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * t * (t * (t * 6 - 15) + 10);
+};
 
-const CAMERA_FOV = 25;
-const TAN_HALF_FOV = Math.tan((CAMERA_FOV * 0.5 * Math.PI) / 180);
+const CAMERA_FOV_CLOSED = 25;
+const CAMERA_FOV_OPEN = 36;
+
+interface CachedRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Builds a zero-external-asset procedural 6-panel studio softbox HDR environment
+ * via PMREMGenerator so matte cotton paper & rolled buckram receive soft, silky
+ * indirect radiance with zero flat Lambertian dark cutoffs.
+ */
+const createStudioEnvironment = (renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget => {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+
+  const envScene = new THREE.Scene();
+  const disposables: { dispose(): void }[] = [];
+
+  const addPanel = (
+    geom: THREE.BufferGeometry,
+    r: number,
+    g: number,
+    b: number,
+    pos: [number, number, number],
+    opts?: { rotX?: number; lookAtOrigin?: boolean; backSide?: boolean }
+  ) => {
+    const col = new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace);
+    const mat = new THREE.MeshBasicMaterial({
+      color: col,
+      side: opts?.backSide ? THREE.BackSide : THREE.FrontSide
+    });
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.position.set(pos[0], pos[1], pos[2]);
+    if (opts?.rotX !== undefined) mesh.rotation.x = opts.rotX;
+    if (opts?.lookAtOrigin) mesh.lookAt(0, 0, 0);
+    envScene.add(mesh);
+    disposables.push(geom, mat);
+  };
+
+  // Warm-neutral limestone cyclorama enclosure
+  addPanel(new THREE.BoxGeometry(32, 24, 32), 0.26, 0.25, 0.23, [0, 0, 0], { backSide: true });
+  // Overhead diffused skylight
+  addPanel(new THREE.PlaneGeometry(15, 11), 2.45, 2.38, 2.26, [0, 10.5, 4.5], { rotX: Math.PI * 0.44 });
+  // Upper-right sculpting key softbox (matches open keyLight direction)
+  addPanel(new THREE.PlaneGeometry(7.5, 11.5), 3.2, 3.0, 2.72, [11.5, 6.5, 8.5], { lookAtOrigin: true });
+  // Left cool-stone fill card
+  addPanel(new THREE.PlaneGeometry(10, 12), 0.95, 1.02, 1.14, [-13, 2.0, 7.0], { lookAtOrigin: true });
+  // Lower desk bounce strip lifting bottom curved signatures & spine trough
+  addPanel(new THREE.PlaneGeometry(18, 8), 0.58, 0.54, 0.48, [0, -9.5, 6.5], { rotX: -Math.PI * 0.42 });
+  // Top-rear rim strip catching hairline top turn-in & silk headband sheen
+  addPanel(new THREE.PlaneGeometry(13, 2.0), 1.65, 1.68, 1.76, [0, 8.2, -11], { lookAtOrigin: true });
+
+  const envTarget = pmrem.fromScene(envScene, 0.045);
+  disposables.forEach((d) => d.dispose());
+  pmrem.dispose();
+  return envTarget;
+};
 
 const cyclicOffset = (index: number, active: number, count: number): number => {
   let d = index - active;
@@ -63,20 +126,56 @@ export class PressThreeStage {
   private readonly plateEl: HTMLElement;
   private readonly hitEl: HTMLElement;
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly studioEnvTarget: THREE.WebGLRenderTarget;
+  private readonly maxAnisotropy: number;
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly callbacks: PressStageCallbacks;
   private readonly raycaster = new THREE.Raycaster();
   private readonly rayNdc = new THREE.Vector2();
+  private readonly pickTargets: THREE.Object3D[] = [];
 
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly keyLight: THREE.DirectionalLight;
   private readonly fillLight: THREE.DirectionalLight;
   private readonly cursorPointLight: THREE.PointLight;
   private readonly mouseLightWorldPos = new THREE.Vector3(0, 0, 18);
+  private readonly tmpColor = new THREE.Color();
   private mouseLightStrength = 0;
   private readonly shadowPlane: THREE.Mesh;
   private readonly shadowMat: THREE.ShadowMaterial;
+  private shadowFrustumOpen = false;
+  private tanHalfFov = Math.tan((CAMERA_FOV_CLOSED * 0.5 * Math.PI) / 180);
+
+  private readonly cRect: CachedRect = { left: 0, top: 0, width: 1, height: 1 };
+  private readonly pRect: CachedRect = { left: 0, top: 0, width: 1, height: 1 };
+  private layoutDirty = true;
+  private layoutTransitionUntil = 0;
+  private hoverDirty = false;
+  private lastCursor = "";
+
+  private readonly tmpSlotTarget = {
+    x: 0,
+    y: 0,
+    z: 0,
+    rx: 0,
+    ry: 0,
+    rz: 0,
+    scale: 1,
+    visible: false
+  };
+  private readonly tmpLightInput: {
+    viewMatrix: THREE.Matrix4;
+    theme: PressThemeMode;
+    bookClothHex: string;
+    pointerX: number;
+    pointerY: number;
+    mouseLightWorldPos: THREE.Vector3;
+    mouseLightStrength: number;
+  };
+  private readonly onWindowScroll: () => void;
+  private loupeSheenGrad: CanvasGradient | null = null;
+  private loupeSheenSize = 0;
 
   private readonly shelfRig = new THREE.Group();
   private slots: BookSlot[] = [];
@@ -93,6 +192,7 @@ export class PressThreeStage {
   private catalogueBlend = 0;
   private theme: PressThemeMode = "morning";
   private targetOpen = 0;
+  private openAnimLinear = 0;
   private currentOpen = 0;
   private detailOpen = false;
   private highlighter: HighlighterColor = "none";
@@ -164,36 +264,52 @@ export class PressThreeStage {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 0.98;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.domElement.className = "press-three-canvas";
     this.canvasHost.appendChild(this.renderer.domElement);
+    this.maxAnisotropy = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
 
-    this.camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 2, 460);
+    this.studioEnvTarget = createStudioEnvironment(this.renderer);
+    this.scene.environment = this.studioEnvTarget.texture;
+    this.scene.environmentIntensity = 0.78;
+
+    this.camera = new THREE.PerspectiveCamera(CAMERA_FOV_CLOSED, 1, 6, 260);
     this.camera.position.set(0, 0.4, 82);
 
-    this.hemiLight = new THREE.HemisphereLight(0xfffaf2, 0x5c554c, 1.05);
-    this.keyLight = new THREE.DirectionalLight(0xfff6e9, 1.25);
+    this.hemiLight = new THREE.HemisphereLight(0xfffaf2, 0x6b6358, 0.62);
+    this.keyLight = new THREE.DirectionalLight(0xfff6e9, 1.2);
     this.keyLight.position.set(-14, 18, 56);
     this.keyLight.castShadow = true;
-    this.keyLight.shadow.mapSize.set(2048, 2048);
+    this.keyLight.shadow.mapSize.set(1024, 1024);
     this.keyLight.shadow.camera.near = 12;
-    this.keyLight.shadow.camera.far = 140;
-    this.keyLight.shadow.camera.left = -36;
-    this.keyLight.shadow.camera.right = 36;
-    this.keyLight.shadow.camera.top = 34;
-    this.keyLight.shadow.camera.bottom = -34;
-    this.keyLight.shadow.bias = -0.00035;
-    this.keyLight.shadow.normalBias = 0.06;
-    this.keyLight.shadow.radius = 7.2;
+    this.keyLight.shadow.camera.far = 110;
+    this.keyLight.shadow.camera.left = -26;
+    this.keyLight.shadow.camera.right = 26;
+    this.keyLight.shadow.camera.top = 18;
+    this.keyLight.shadow.camera.bottom = -18;
+    this.keyLight.shadow.bias = -0.00025;
+    this.keyLight.shadow.normalBias = 0.04;
+    this.keyLight.shadow.radius = 3.2;
 
-    this.fillLight = new THREE.DirectionalLight(0xdce6f5, 0.55);
+    this.fillLight = new THREE.DirectionalLight(0xdbe5f4, 0.42);
     this.fillLight.position.set(24, -8, 36);
 
-    // Luminous warm cursor-tracked reading lamp (candela-scaled for centimetre world units!)
-    this.cursorPointLight = new THREE.PointLight(0xfff2cf, 0, 56, 1.55);
-    this.cursorPointLight.position.set(0, 0, 12);
+    // Subtle broad studio sheen lamp tracking the cursor across curved open pages
+    this.cursorPointLight = new THREE.PointLight(0xfff9ec, 0, 64, 1.4);
+    this.cursorPointLight.position.set(0, 0, 17);
+
+    this.tmpLightInput = {
+      viewMatrix: this.camera.matrixWorldInverse,
+      theme: this.theme,
+      bookClothHex: "#2c3527",
+      pointerX: 0,
+      pointerY: 0,
+      mouseLightWorldPos: this.mouseLightWorldPos,
+      mouseLightStrength: 0
+    };
 
     this.scene.add(this.hemiLight, this.keyLight, this.fillLight, this.cursorPointLight);
 
@@ -213,8 +329,15 @@ export class PressThreeStage {
     this.loupeCanvas.width = 360;
     this.loupeCanvas.height = 360;
     this.loupeCtx = this.loupeCanvas.getContext("2d")!;
+    this.loupeCtx.imageSmoothingEnabled = true;
+    this.loupeCtx.imageSmoothingQuality = "high";
     this.loupeEl.appendChild(this.loupeCanvas);
     this.plateEl.appendChild(this.loupeEl);
+
+    this.onWindowScroll = () => {
+      this.layoutDirty = true;
+    };
+    window.addEventListener("scroll", this.onWindowScroll, { passive: true });
 
     this.bindEvents();
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -232,8 +355,9 @@ export class PressThreeStage {
       slot.book.dispose();
     });
     this.slots = volumes.map((volume, index) => {
-      const book = new ArticulatedBook({ volume });
+      const book = new ArticulatedBook({ volume, maxAnisotropy: this.maxAnisotropy });
       book.root.userData.volumeIndex = index;
+      book.caseMesh.userData.volumeIndex = index;
       book.root.traverse((child) => {
         child.userData.volumeIndex = index;
       });
@@ -256,6 +380,17 @@ export class PressThreeStage {
     this.targetScrollP = clamp(initialScrollP, 0, FEATURED_VOLUME_COUNT);
     this.smoothScrollP = this.targetScrollP;
     this.prevScrollP = this.targetScrollP;
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  refreshTypographyTextures(): void {
+    for (const slot of this.slots) {
+      slot.book.invalidateSpreadTextures();
+    }
+    const active = this.slots[this.activeIndex]?.book;
+    if (active && this.targetOpen >= 0.5) {
+      active.prewarmSpreads(this.renderer, active.getActiveSpreadIndex());
+    }
   }
 
   /**
@@ -274,12 +409,37 @@ export class PressThreeStage {
     return this.smoothScrollP;
   }
 
+  private setCursor(cursor: string): void {
+    if (cursor !== this.lastCursor) {
+      this.lastCursor = cursor;
+      this.hitEl.style.cursor = cursor;
+    }
+  }
+
+  private refreshLayoutRects(): void {
+    const cr = this.canvasHost.getBoundingClientRect();
+    this.cRect.left = cr.left;
+    this.cRect.top = cr.top;
+    this.cRect.width = Math.max(1, cr.width);
+    this.cRect.height = Math.max(1, cr.height);
+    const pr = this.plateEl.getBoundingClientRect();
+    this.pRect.left = pr.left;
+    this.pRect.top = pr.top;
+    this.pRect.width = Math.max(1, pr.width);
+    this.pRect.height = Math.max(1, pr.height);
+    this.layoutDirty = false;
+  }
+
   private pickBookAtPointer(): number {
-    if (!this.pointerInside || this.slots.length === 0) return -1;
+    if (!this.pointerInside || this.slots.length === 0 || this.targetOpen >= 0.5) return -1;
     this.rayNdc.set(this.pointerCanvasNx * 2 - 1, -(this.pointerCanvasNy * 2 - 1));
     this.raycaster.setFromCamera(this.rayNdc, this.camera);
-    const roots = this.slots.filter((s) => s.book.root.visible).map((s) => s.book.root);
-    const hits = this.raycaster.intersectObjects(roots, true);
+    this.pickTargets.length = 0;
+    for (const s of this.slots) {
+      if (s.book.root.visible) this.pickTargets.push(s.book.caseMesh);
+    }
+    if (this.pickTargets.length === 0) return -1;
+    const hits = this.raycaster.intersectObjects(this.pickTargets, false);
     for (const hit of hits) {
       const idx = hit.object.userData.volumeIndex;
       if (typeof idx === "number") return idx;
@@ -288,12 +448,16 @@ export class PressThreeStage {
   }
 
   private updateHoverState(): void {
-    const hit = this.pointerInside && !this.dragActive ? this.pickBookAtPointer() : -1;
+    this.hoverDirty = false;
+    const hit =
+      this.pointerInside && !this.dragActive && this.targetOpen < 0.5
+        ? this.pickBookAtPointer()
+        : -1;
     this.hoveredIndex = hit;
 
     if (this.targetOpen >= 0.5) {
       if (this.pageDrag?.started) {
-        this.hitEl.style.cursor = "grabbing";
+        this.setCursor("grabbing");
       } else {
         const activeBook = this.slots[this.activeIndex]?.book;
         const canTurnRight =
@@ -301,12 +465,12 @@ export class PressThreeStage {
         const canTurnLeft = activeBook != null && activeBook.getActiveSpreadIndex() > 0;
         const overTurnable =
           (this.pointerPlateNx >= 0.5 && canTurnRight) || (this.pointerPlateNx < 0.5 && canTurnLeft);
-        this.hitEl.style.cursor = overTurnable ? "grab" : "default";
+        this.setCursor(overTurnable ? "grab" : "default");
       }
     } else if (this.shelfMode === "catalogue" && hit >= 0 && hit !== this.activeIndex) {
-      this.hitEl.style.cursor = "pointer";
+      this.setCursor("pointer");
     } else {
-      this.hitEl.style.cursor = this.dragActive ? "grabbing" : "grab";
+      this.setCursor(this.dragActive ? "grabbing" : "grab");
     }
 
     // Show cover action pills only when settled cleanly at a book stop (never mid-scroll!)
@@ -331,9 +495,9 @@ export class PressThreeStage {
       this.targetOpen >= 0.5 &&
       !this.pageDrag?.started &&
       !this.magnifierEnabled &&
-      Math.abs(this.pointerPlateNx - 0.5) < 0.16 &&
-      this.pointerPlateNy > 0.3 &&
-      this.pointerPlateNy < 0.7;
+      Math.abs(this.pointerPlateNx - 0.5) < 0.095 &&
+      this.pointerPlateNy > 0.38 &&
+      this.pointerPlateNy < 0.62;
     if (hoveringOpenCenter !== this.lastOpenCenterHover) {
       this.lastOpenCenterHover = hoveringOpenCenter;
       this.callbacks.onOpenCenterHoverChange?.(hoveringOpenCenter);
@@ -346,11 +510,12 @@ export class PressThreeStage {
     el.addEventListener("pointerenter", (e) => {
       this.pointerInside = true;
       this.updatePointerNorm(e);
-      this.updateHoverState();
+      this.hoverDirty = true;
     });
 
     el.addEventListener("pointerleave", () => {
       this.pointerInside = false;
+      this.hoverDirty = false;
       this.hoveredIndex = -1;
       if (this.lastHoverActive) {
         this.lastHoverActive = false;
@@ -407,7 +572,7 @@ export class PressThreeStage {
       this.updatePointerNorm(e);
 
       if (!this.dragActive) {
-        this.updateHoverState();
+        this.hoverDirty = true;
         return;
       }
 
@@ -425,13 +590,13 @@ export class PressThreeStage {
           if (activeBook.beginDragPageTurn(this.pageDrag.dir, grabV)) {
             this.pageDrag.started = true;
             this.dragMoved = true;
-            this.hitEl.style.cursor = "grabbing";
+            this.setCursor("grabbing");
             this.callbacks.onPageTurnDragChange?.(true);
           }
         }
 
         if (this.pageDrag.started && activeBook) {
-          const bookSpanPx = Math.max(180, this.plateEl.clientWidth * 0.74);
+          const bookSpanPx = Math.max(180, this.pRect.width * 0.74);
           const nextP =
             this.pageDrag.dir === 1
               ? clamp(horizDelta / bookSpanPx, 0.008, 0.992)
@@ -483,12 +648,17 @@ export class PressThreeStage {
             (activePageDrag.dir === 1
               ? activePageDrag.progress > 0.4 || activePageDrag.vel > 0.72
               : activePageDrag.progress < 0.6 || activePageDrag.vel < -0.72);
-          activeBook.releaseDragPageTurn(commit, (finalIndex) => {
-            this.callbacks.onPageTurnDragChange?.(false);
-            if (commit) {
-              this.callbacks.onSpreadCommitted?.(finalIndex);
-            }
-          });
+          activeBook.releaseDragPageTurn(
+            commit,
+            (finalIndex) => {
+              this.callbacks.onPageTurnDragChange?.(false);
+              if (commit) {
+                this.callbacks.onSpreadCommitted?.(finalIndex);
+                activeBook.prewarmSpreads(this.renderer, finalIndex);
+              }
+            },
+            activePageDrag.vel
+          );
         } else {
           this.callbacks.onPageTurnDragChange?.(false);
         }
@@ -525,12 +695,12 @@ export class PressThreeStage {
   }
 
   private updatePointerNorm(e: PointerEvent): void {
-    const cRect = this.canvasHost.getBoundingClientRect();
+    const cRect = this.cRect;
     if (cRect.width > 0 && cRect.height > 0) {
       this.pointerCanvasNx = clamp((e.clientX - cRect.left) / cRect.width, 0, 1);
       this.pointerCanvasNy = clamp((e.clientY - cRect.top) / cRect.height, 0, 1);
     }
-    const pRect = this.plateEl.getBoundingClientRect();
+    const pRect = this.pRect;
     if (pRect.width > 0 && pRect.height > 0) {
       this.pointerPlateNx = clamp((e.clientX - pRect.left) / pRect.width, 0, 1);
       this.pointerPlateNy = clamp((e.clientY - pRect.top) / pRect.height, 0, 1);
@@ -538,12 +708,14 @@ export class PressThreeStage {
   }
 
   private handleResize(): void {
-    const rect = this.canvasHost.getBoundingClientRect();
-    this.canvasW = Math.max(1, Math.round(rect.width));
-    this.canvasH = Math.max(1, Math.round(rect.height));
+    this.refreshLayoutRects();
+    this.canvasW = Math.max(1, Math.round(this.cRect.width));
+    this.canvasH = Math.max(1, Math.round(this.cRect.height));
     this.renderer.setSize(this.canvasW, this.canvasH, false);
     this.camera.aspect = this.canvasW / this.canvasH;
     this.camera.updateProjectionMatrix();
+    this.tanHalfFov = Math.tan((this.camera.fov * 0.5 * Math.PI) / 180);
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   setBackdropImageUrl(url: string): void {
@@ -561,6 +733,8 @@ export class PressThreeStage {
   setShelfMode(mode: PressShelfMode): void {
     if (this.shelfMode === mode) return;
     this.shelfMode = mode;
+    this.layoutDirty = true;
+    this.layoutTransitionUntil = performance.now() + 560;
     this.userRotX = 0;
     this.userRotY = 0;
     this.velX = 0;
@@ -587,31 +761,19 @@ export class PressThreeStage {
     this.theme = mode;
     if (mode === "morning") {
       this.hemiLight.color.setHex(0xfffaf2);
-      this.hemiLight.groundColor.setHex(0x5c554c);
-      this.hemiLight.intensity = 1.05;
       this.keyLight.color.setHex(0xfff6e9);
-      this.keyLight.intensity = 1.25;
-      this.fillLight.color.setHex(0xdce6f5);
-      this.fillLight.intensity = 0.55;
-      this.shadowMat.opacity = 0.28;
+      this.fillLight.color.setHex(0xdbe5f4);
+      this.renderer.toneMappingExposure = 0.98;
     } else if (mode === "noon") {
-      this.hemiLight.color.setHex(0xffebd0);
-      this.hemiLight.groundColor.setHex(0x342c40);
-      this.hemiLight.intensity = 0.9;
-      this.keyLight.color.setHex(0xffe7be);
-      this.keyLight.intensity = 1.3;
-      this.fillLight.color.setHex(0xa89bc4);
-      this.fillLight.intensity = 0.48;
-      this.shadowMat.opacity = 0.34;
+      this.hemiLight.color.setHex(0xffe9c8);
+      this.keyLight.color.setHex(0xffe3b3);
+      this.fillLight.color.setHex(0xa499c2);
+      this.renderer.toneMappingExposure = 0.96;
     } else {
-      this.hemiLight.color.setHex(0xdde6f5);
-      this.hemiLight.groundColor.setHex(0x16171f);
-      this.hemiLight.intensity = 0.8;
-      this.keyLight.color.setHex(0xedf2ff);
-      this.keyLight.intensity = 1.2;
-      this.fillLight.color.setHex(0x6c7c96);
-      this.fillLight.intensity = 0.45;
-      this.shadowMat.opacity = 0.36;
+      this.hemiLight.color.setHex(0xd6e1f2);
+      this.keyLight.color.setHex(0xeef2fa);
+      this.fillLight.color.setHex(0x687996);
+      this.renderer.toneMappingExposure = 0.92;
     }
   }
 
@@ -623,8 +785,9 @@ export class PressThreeStage {
     if (!activeSlot) return;
 
     activeSlot.book.setHighlighter(this.highlighter);
-    if (!activeSlot.book.isPageTurnActive()) {
+    if (this.targetOpen >= 0.5 && !activeSlot.book.isPageTurnActive()) {
       activeSlot.book.applySpreadTextures(spreadIndex);
+      activeSlot.book.prewarmSpreads(this.renderer, spreadIndex);
     }
 
     if (clamped === this.activeIndex) return;
@@ -651,13 +814,21 @@ export class PressThreeStage {
     activeSlot.book.setOpenProgress(this.currentOpen);
   }
 
-  setBookOpen(open: boolean, spreadIndex?: number): void {
+  setBookOpen(open: boolean, spreadIndex?: number, instant = false): void {
     this.targetOpen = open ? 1 : 0;
-    const activeSlot = this.slots[this.activeIndex];
-    if (open && typeof spreadIndex === "number" && activeSlot && !activeSlot.book.isPageTurnActive()) {
-      activeSlot.book.applySpreadTextures(spreadIndex);
+    if (instant) {
+      this.openAnimLinear = this.targetOpen;
+      this.currentOpen = this.targetOpen;
     }
-    if (open) {
+    this.layoutDirty = true;
+    const activeSlot = this.slots[this.activeIndex];
+    if (open && activeSlot) {
+      const targetSpread =
+        typeof spreadIndex === "number" ? spreadIndex : activeSlot.book.getActiveSpreadIndex();
+      if (!activeSlot.book.isPageTurnActive()) {
+        activeSlot.book.applySpreadTextures(targetSpread);
+      }
+      activeSlot.book.prewarmSpreads(this.renderer, targetSpread);
       this.velX = 0;
       this.velY = 0;
       if (this.lastHoverActive) {
@@ -668,7 +839,11 @@ export class PressThreeStage {
   }
 
   setDetailOpen(open: boolean): void {
-    this.detailOpen = open;
+    if (this.detailOpen !== open) {
+      this.detailOpen = open;
+      this.layoutDirty = true;
+      this.layoutTransitionUntil = performance.now() + 560;
+    }
   }
 
   turnToSpread(index: number, onComplete?: () => void, grabV = 0.78): boolean {
@@ -676,6 +851,7 @@ export class PressThreeStage {
     if (!activeSlot) return false;
     if (this.currentOpen < 0.75) {
       activeSlot.book.applySpreadTextures(index);
+      activeSlot.book.prewarmSpreads(this.renderer, index);
       onComplete?.();
       return true;
     }
@@ -684,6 +860,7 @@ export class PressThreeStage {
       index,
       () => {
         this.callbacks.onPageTurnDragChange?.(false);
+        activeSlot.book.prewarmSpreads(this.renderer, index);
         onComplete?.();
       },
       grabV
@@ -716,7 +893,7 @@ export class PressThreeStage {
       return;
     }
 
-    const pRect = this.plateEl.getBoundingClientRect();
+    const pRect = this.pRect;
     const pw = Math.max(1, pRect.width);
     const ph = Math.max(1, pRect.height);
     const loupePx = Math.min(280, Math.round(Math.min(pw, ph) * 0.42));
@@ -779,15 +956,20 @@ export class PressThreeStage {
       loupePx,
       loupePx
     );
+    this.renderer.shadowMap.needsUpdate = false;
     this.renderer.render(this.scene, this.camera);
     ctx.drawImage(this.renderer.domElement, 0, 0, cw, ch);
     this.camera.clearViewOffset();
 
-    const sheen = ctx.createRadialGradient(cw * 0.34, ch * 0.28, 12, cw * 0.5, ch * 0.5, cw * 0.52);
-    sheen.addColorStop(0, "rgba(255, 255, 255, 0.14)");
-    sheen.addColorStop(0.7, "rgba(255, 255, 255, 0)");
-    sheen.addColorStop(1, "rgba(0, 0, 0, 0.24)");
-    ctx.fillStyle = sheen;
+    if (!this.loupeSheenGrad || this.loupeSheenSize !== cw) {
+      this.loupeSheenSize = cw;
+      const sheen = ctx.createRadialGradient(cw * 0.34, ch * 0.28, 12, cw * 0.5, ch * 0.5, cw * 0.52);
+      sheen.addColorStop(0, "rgba(255, 255, 255, 0.14)");
+      sheen.addColorStop(0.7, "rgba(255, 255, 255, 0)");
+      sheen.addColorStop(1, "rgba(0, 0, 0, 0.24)");
+      this.loupeSheenGrad = sheen;
+    }
+    ctx.fillStyle = this.loupeSheenGrad;
     ctx.fillRect(0, 0, cw, ch);
   }
 
@@ -798,16 +980,19 @@ export class PressThreeStage {
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
 
-    // 1. Smoothly follow continuous scroll progress & open/catalogue state
+    // 1. Smoothly follow continuous scroll progress & deterministic 540ms open-book cover swing
     const lambda = this.reducedMotion ? 40 : 9.0;
     this.prevScrollP = this.smoothScrollP;
     this.smoothScrollP = damp(this.smoothScrollP, this.targetScrollP, this.reducedMotion ? 40 : 10.5, dt);
     const scrollVel = (this.smoothScrollP - this.prevScrollP) / dt;
 
-    this.currentOpen = damp(this.currentOpen, this.targetOpen, lambda, dt);
-    if (Math.abs(this.currentOpen - this.targetOpen) < 0.0006) {
-      this.currentOpen = this.targetOpen;
+    const openDuration = this.reducedMotion ? 0.36 : 0.58;
+    if (this.openAnimLinear < this.targetOpen) {
+      this.openAnimLinear = Math.min(this.targetOpen, this.openAnimLinear + dt / openDuration);
+    } else if (this.openAnimLinear > this.targetOpen) {
+      this.openAnimLinear = Math.max(this.targetOpen, this.openAnimLinear - dt / openDuration);
     }
+    this.currentOpen = smootherstep(0, 1, this.openAnimLinear);
 
     const inScrollStage = !this.detailOpen && this.targetOpen < 0.5;
     const morphStart = FEATURED_VOLUME_COUNT - 1; // 2.0 (last Featured book)
@@ -846,64 +1031,113 @@ export class PressThreeStage {
     this.smoothPx = damp(this.smoothPx, rawPx, 6, dt);
     this.smoothPy = damp(this.smoothPy, rawPy, 6, dt);
 
-    // 4. Measure plate rect relative to full-viewport canvas so 3D books center
-    //    precisely on the painting card(s) while staying completely UNCLIPPED!
-    const cRect = this.canvasHost.getBoundingClientRect();
-    const pRect = this.plateEl.getBoundingClientRect();
+    // Refresh cached layout rects only on ResizeObserver/scroll or active CSS transition!
+    if (this.layoutDirty || now < this.layoutTransitionUntil) {
+      this.refreshLayoutRects();
+    }
+
+    // 4. Align 3D books cleanly to cached plateEl rect while staying completely UNCLIPPED.
+    //    Smoothly widen FOV 25° (closed) -> 36° (open) with cached tanHalfFov.
+    const open = this.currentOpen;
+    const activeFov = CAMERA_FOV_CLOSED + (CAMERA_FOV_OPEN - CAMERA_FOV_CLOSED) * open;
+    if (
+      Math.abs(this.camera.fov - activeFov) > 0.005 ||
+      ((open === 0 || open === 1) && this.camera.fov !== activeFov)
+    ) {
+      this.camera.fov = activeFov;
+      this.camera.updateProjectionMatrix();
+      this.tanHalfFov = Math.tan((this.camera.fov * 0.5 * Math.PI) / 180);
+    }
+    const tanHalfFov = this.tanHalfFov;
+
+    const cRect = this.cRect;
+    const pRect = this.pRect;
     const plateW = Math.max(1, pRect.width);
     const plateH = Math.max(1, pRect.height);
     const heightRatio = plateH / Math.max(1, cRect.height);
     const plateAspect = plateW / plateH;
 
-    const closedFitH = 23.68 / (2 * TAN_HALF_FOV * heightRatio * (this.detailOpen ? 0.72 : 0.78));
-    const closedFitW = 19.8 / (2 * TAN_HALF_FOV * heightRatio * plateAspect * 0.78);
+    const closedFitH = 23.68 / (2 * tanHalfFov * heightRatio * (this.detailOpen ? 0.72 : 0.78));
+    const closedFitW = 19.8 / (2 * tanHalfFov * heightRatio * plateAspect * 0.78);
     const featuredZ = Math.max(closedFitH, closedFitW);
 
-    const catFitH = 23.68 / (2 * TAN_HALF_FOV * heightRatio * 0.76);
-    const catFitW = 34.0 / (2 * TAN_HALF_FOV * heightRatio * plateAspect * 0.92);
+    const catFitH = 23.68 / (2 * tanHalfFov * heightRatio * 0.76);
+    const catFitW = 34.0 / (2 * tanHalfFov * heightRatio * plateAspect * 0.92);
     const catalogueZ = Math.max(catFitH, catFitW);
 
-    // Size the open book by painting card HEIGHT (~84%) and full viewport width (NOT narrow
-    // detail card width!) so its physical ratio stays monumental and overflows naturally past
-    // the right edge of the painting card in split Detail view — just like stripe.press!
     const viewportAspect = Math.max(0.5, cRect.width / Math.max(1, cRect.height));
-    const openFitH = 23.68 / (2 * TAN_HALF_FOV * heightRatio * 0.84);
-    const openFitViewportW = 35.0 / (2 * TAN_HALF_FOV * viewportAspect * 0.92);
+    const openFitH = 23.68 / (2 * tanHalfFov * heightRatio * 0.85);
+    const openFitViewportW = 35.6 / (2 * tanHalfFov * viewportAspect * 0.94);
     const openZ = Math.max(openFitH, openFitViewportW);
 
     const shelfZ = featuredZ + (catalogueZ - featuredZ) * this.catalogueBlend;
-    const targetCamZ = shelfZ + (openZ - shelfZ) * this.currentOpen;
+    const targetCamZ = shelfZ + (openZ - shelfZ) * open;
     this.camera.position.z = damp(this.camera.position.z, targetCamZ, 8, dt);
 
-    // Dynamically shift studio lighting contrast when opening the book:
-    //  - Closed covers use our calibrated bright editorial rig
-    //  - Open pages drop ambient fill so the curved gutter arch & warm cursor lamp bloom dramatically!
-    const open = this.currentOpen;
-    const baseHemi = this.theme === "morning" ? 1.05 : this.theme === "noon" ? 0.9 : 0.8;
-    const openHemi = this.theme === "morning" ? 0.44 : this.theme === "noon" ? 0.36 : 0.28;
+    // PMREM-harmonized studio lighting rig (Morning / Noon / Night):
+    // Softbox IBL supplies natural indirect bounce + grazing buckram sheen while
+    // upper-right directional key sculpts the gull-wing arches and turning-leaf shadows.
+    const envBase = this.theme === "morning" ? 0.78 : this.theme === "noon" ? 0.68 : 0.5;
+    const envOpen = this.theme === "morning" ? 0.85 : this.theme === "noon" ? 0.74 : 0.58;
+    this.scene.environmentIntensity = envBase + (envOpen - envBase) * open;
+    this.scene.environmentRotation.set(0, open * 0.22, 0);
+
+    const baseHemi = this.theme === "morning" ? 0.62 : this.theme === "noon" ? 0.54 : 0.42;
+    const openHemi = this.theme === "morning" ? 0.48 : this.theme === "noon" ? 0.44 : 0.36;
     this.hemiLight.intensity = baseHemi + (openHemi - baseHemi) * open;
 
-    const baseKey = this.theme === "morning" ? 1.25 : this.theme === "noon" ? 1.3 : 1.2;
-    const openKey = this.theme === "morning" ? 0.72 : this.theme === "noon" ? 0.68 : 0.62;
+    const closedGround =
+      this.theme === "morning" ? 0x6b6358 : this.theme === "noon" ? 0x3a3146 : 0x181a24;
+    const openGround =
+      this.theme === "morning" ? 0xa39a8c : this.theme === "noon" ? 0x8c775c : 0x4c5366;
+    this.hemiLight.groundColor.setHex(closedGround);
+    if (open > 0.001) {
+      this.tmpColor.setHex(openGround);
+      this.hemiLight.groundColor.lerp(this.tmpColor, open);
+    }
+
+    const baseKey = this.theme === "morning" ? 1.2 : this.theme === "noon" ? 1.28 : 1.18;
+    const openKey = this.theme === "morning" ? 1.62 : this.theme === "noon" ? 1.7 : 1.48;
     this.keyLight.intensity = baseKey + (openKey - baseKey) * open;
 
-    const baseFill = this.theme === "morning" ? 0.55 : this.theme === "noon" ? 0.48 : 0.45;
-    this.fillLight.intensity = baseFill * (1 - open * 0.62);
+    const baseFill = this.theme === "morning" ? 0.42 : this.theme === "noon" ? 0.38 : 0.34;
+    const openFill = this.theme === "morning" ? 0.26 : this.theme === "noon" ? 0.24 : 0.2;
+    this.fillLight.intensity = baseFill + (openFill - baseFill) * open;
 
-    // Upper-left-front studio key light when open so turning leaves cast velvety shadows rightward
     this.keyLight.position.set(
-      -14 - 10 * open,
-      18 - 2 * open,
-      56 - 12 * open
+      -14 + 40 * open,
+      18 + 12 * open,
+      56 - 14 * open
     );
     this.fillLight.position.set(
-      24 + 4 * open,
-      -8 + 4 * open,
-      36 + 6 * open
+      24 - 48 * open,
+      -8 + 16 * open,
+      36 + 4 * open
     );
 
+    // Tighten shadow frustum dynamically for open-book turning-leaf resolution
+    const wantOpenFrustum = open >= 0.5;
+    if (wantOpenFrustum !== this.shadowFrustumOpen) {
+      this.shadowFrustumOpen = wantOpenFrustum;
+      const sc = this.keyLight.shadow.camera;
+      if (wantOpenFrustum) {
+        sc.left = -19;
+        sc.right = 19;
+        sc.top = 15;
+        sc.bottom = -15;
+        sc.far = 95;
+      } else {
+        sc.left = -26;
+        sc.right = 26;
+        sc.top = 18;
+        sc.bottom = -18;
+        sc.far = 110;
+      }
+      sc.updateProjectionMatrix();
+    }
+
     // Align shelfRig center to plateEl center inside the full-viewport canvas
-    const worldPerPx = (2 * this.camera.position.z * TAN_HALF_FOV) / Math.max(1, cRect.height);
+    const worldPerPx = (2 * this.camera.position.z * tanHalfFov) / Math.max(1, cRect.height);
     const dxPx = pRect.left + plateW * 0.5 - (cRect.left + cRect.width * 0.5);
     const dyPx = pRect.top + plateH * 0.5 - (cRect.top + cRect.height * 0.5);
     this.shelfRig.position.x = dxPx * worldPerPx;
@@ -911,15 +1145,15 @@ export class PressThreeStage {
 
     // Exact 1:1 vertical world stride matching the stacked painting cards (plateH + 18px gap)
     const worldStrideY = (plateH + 18) * worldPerPx;
+    this.shadowPlane.visible = open < 0.85;
     this.shadowPlane.position.z =
-      (-6.2 - this.catalogueBlend * 3.4) * (1 - open) + -0.35 * open;
-    const baseShadowOpacity = this.theme === "morning" ? 0.28 : this.theme === "noon" ? 0.34 : 0.36;
-    this.shadowMat.opacity = baseShadowOpacity * (1 - open * 0.82);
+      (-6.2 - this.catalogueBlend * 3.4) * (1 - open) + -5.5 * open;
+    const baseShadowOpacity = this.theme === "morning" ? 0.28 : this.theme === "noon" ? 0.34 : 0.38;
+    this.shadowMat.opacity = baseShadowOpacity * (1 - open);
 
-    // Candela-scaled warm reading lamp tracking cursor on open pages (and resting at upper-left
-    // editorial spot when cursor leaves, so open spreads always have luminous sculptural depth!)
-    const restingLampX = this.shelfRig.position.x - 4.2;
-    const restingLampY = this.shelfRig.position.y + 4.4;
+    // Subtle broad studio sheen lamp gliding smoothly with cursor across curved open pages
+    const restingLampX = this.shelfRig.position.x + 5.0;
+    const restingLampY = this.shelfRig.position.y + 4.8;
     const pointerWorldX =
       this.shelfRig.position.x + (this.pointerPlateNx - 0.5) * plateW * worldPerPx;
     const pointerWorldY =
@@ -929,21 +1163,21 @@ export class PressThreeStage {
     const targetMouseY = this.pointerInside ? pointerWorldY : restingLampY;
     this.mouseLightWorldPos.x = damp(this.mouseLightWorldPos.x, targetMouseX, 9.5, dt);
     this.mouseLightWorldPos.y = damp(this.mouseLightWorldPos.y, targetMouseY, 9.5, dt);
-    this.mouseLightWorldPos.z = 15.5 - open * 5.0; // z = 10.5 cm when open for creamy falloff
+    this.mouseLightWorldPos.z = 16.5 + open * 1.2;
     const targetMouseStrength = this.pointerInside ? 1 : 0;
     this.mouseLightStrength = damp(this.mouseLightStrength, targetMouseStrength, 7.5, dt);
 
     if (this.theme === "noon") {
-      this.cursorPointLight.color.setHex(0xffdf9a);
+      this.cursorPointLight.color.setHex(0xffe6b8);
     } else if (this.theme === "night") {
-      this.cursorPointLight.color.setHex(0xffebc2);
+      this.cursorPointLight.color.setHex(0xf6efe0);
     } else {
-      this.cursorPointLight.color.setHex(0xfff4d6);
+      this.cursorPointLight.color.setHex(0xfff9ec);
     }
     this.cursorPointLight.position.copy(this.mouseLightWorldPos);
     const openLampCandela =
-      (this.theme === "noon" ? 86 : this.theme === "night" ? 72 : 76) *
-      (0.76 + 0.24 * this.mouseLightStrength);
+      (this.theme === "noon" ? 30 : this.theme === "night" ? 28 : 26) *
+      (0.55 + 0.45 * this.mouseLightStrength);
     this.cursorPointLight.intensity = open * openLampCandela;
 
     // 5. Position & choreograph every book continuously!
@@ -974,7 +1208,7 @@ export class PressThreeStage {
           // Continuous scroll-linked vertical tumble across Featured books 0 <-> 1 <-> 2
           const d = slot.index - this.smoothScrollP;
           const absD = Math.abs(d);
-          const visible = absD < 1.38;
+          const visible = absD < 0.94;
 
           const pScale = this.reducedMotion ? 0 : Math.max(0, 1 - absD * 2.2);
           const userInfluence = isActive ? Math.max(0, 1 - absD * 3.0) : 0;
@@ -989,7 +1223,7 @@ export class PressThreeStage {
           if (d < 0) {
             const t = Math.min(1.4, -d);
             const easeT = Math.pow(t, 1.05);
-            y = easeT * worldStrideY * 1.04;
+            y = easeT * worldStrideY * 1.48;
             x = easeT * 7.8;
             z = easeT * 3.2;
             rx = -0.055 - easeT * 0.52;
@@ -998,7 +1232,7 @@ export class PressThreeStage {
           } else if (d > 0) {
             const t = Math.min(1.4, d);
             const easeT = Math.pow(t, 1.05);
-            y = -easeT * worldStrideY * 0.94;
+            y = -easeT * worldStrideY * 1.18;
             x = -easeT * 2.4;
             z = easeT * 1.8;
             rx = -0.055 + easeT * 0.82;
@@ -1018,8 +1252,10 @@ export class PressThreeStage {
           slot.rotZ = rz;
           slot.scale = 1;
           slot.book.root.visible = visible;
+          slot.book.setCastShadow(absD < 0.68);
         } else {
           slot.book.root.visible = false;
+          slot.book.setCastShadow(false);
         }
       } else if (isCatalogueMorph) {
         // Exact 3-phase Stripe Press morph from last Featured book into [ FULL CATALOGUE ]:
@@ -1043,6 +1279,7 @@ export class PressThreeStage {
           slot.rotZ = 0.05 * (1 - turnSpine);
           slot.scale = 1;
           slot.book.root.visible = true;
+          slot.book.setCastShadow(true);
         } else {
           const sign = Math.sign(offset);
           const rank = Math.abs(offset);
@@ -1060,6 +1297,7 @@ export class PressThreeStage {
           slot.rotZ = 0;
           slot.scale = 0.99 - (rank - 1) * 0.01;
           slot.book.root.visible = rise > 0.005;
+          slot.book.setCastShadow(rise > 0.2);
         }
       } else {
         // Settled Full Catalogue bookshelf, Open Book spread, or Split Details
@@ -1073,6 +1311,7 @@ export class PressThreeStage {
         slot.rotZ = damp(slot.rotZ, tgt.rz, speed, dt);
         slot.scale = damp(slot.scale, tgt.scale, speed, dt);
         slot.book.root.visible = tgt.visible || (this.catalogueBlend > 0.04 && Math.abs(slot.posX) < 34);
+        slot.book.setCastShadow(slot.book.root.visible);
       }
 
       slot.book.root.position.set(slot.posX, slot.posY, slot.posZ);
@@ -1106,35 +1345,35 @@ export class PressThreeStage {
       }
 
       if (slot.book.root.visible) {
-        slot.book.updateLighting({
-          viewMatrix,
-          theme: this.theme,
-          bookClothHex: slot.book.volume.theme.cloth,
-          pointerX: this.smoothPx,
-          pointerY: this.smoothPy,
-          mouseLightWorldPos: this.mouseLightWorldPos,
-          mouseLightStrength: this.mouseLightStrength
-        });
+        this.tmpLightInput.viewMatrix = viewMatrix;
+        this.tmpLightInput.theme = this.theme;
+        this.tmpLightInput.bookClothHex = slot.book.volume.theme.cloth;
+        this.tmpLightInput.pointerX = this.smoothPx;
+        this.tmpLightInput.pointerY = this.smoothPy;
+        this.tmpLightInput.mouseLightStrength = this.mouseLightStrength;
+        slot.book.updateLighting(this.tmpLightInput);
       }
     }
 
+    // Run throttled hover raycast once per rAF after scene transforms settle
+    if (this.hoverDirty) {
+      this.updateHoverState();
+    }
+
+    // Gate shadow-map updates: skip completely when open & idle (zero shadow casters!)
+    const activeBook = this.slots[this.activeIndex]?.book;
+    const turningNow = activeBook?.isTurningOrPeeking() ?? false;
+    const needShadows = open < 0.85 || turningNow;
+    this.keyLight.castShadow = needShadows;
+
+    // Render loupe BEFORE main pass with shadowMap.needsUpdate = false so shadow map never renders twice
     this.renderLoupe();
+    this.renderer.shadowMap.needsUpdate = needShadows;
     this.renderer.render(this.scene, this.camera);
   };
 
-  private computeCatalogueSlot(
-    index: number,
-    offset: number
-  ): {
-    x: number;
-    y: number;
-    z: number;
-    rx: number;
-    ry: number;
-    rz: number;
-    scale: number;
-    visible: boolean;
-  } {
+  private computeCatalogueSlot(index: number, offset: number): typeof this.tmpSlotTarget {
+    const out = this.tmpSlotTarget;
     const isActive = index === this.activeIndex;
     const inCatalogueRow =
       this.shelfMode === "catalogue" && !this.detailOpen && this.targetOpen < 0.5;
@@ -1149,31 +1388,41 @@ export class PressThreeStage {
       const closedRotZ = 0.05 * (1 - cat);
 
       const baseRotY = closedRotY * (1 - open);
-      const baseRotX = closedRotX * (1 - open) - 0.16 * open;
+      // Negative X pitch tilts the bottom tail-edge toward the reader (right-hand rule:
+      // -X rotates -Y toward +Z), revealing the thick 10-strata curved bottom signatures,
+      // recessed cloth spine trough, hollow pocket, and braided tailband — just like stripe.press!
+      const baseRotX = closedRotX * (1 - open) - 0.34 * open;
       const baseRotZ = closedRotZ * (1 - open);
 
-      // Gentle open-book 3D mouse parallax pan & tilt (freezes smoothly while dragging a page)
       const openParallax = this.reducedMotion || this.pageDrag?.started ? 0 : open;
-      const detailOpenShiftX = this.detailOpen ? 2.4 * open : 0;
-      const openPanX = detailOpenShiftX - this.smoothPx * 1.6 * openParallax;
-      const openTiltY = -this.smoothPx * 0.16 * openParallax;
+      const viewportAspect = Math.max(0.5, this.cRect.width / Math.max(1, this.cRect.height));
+      const canvasHalfWorldW = this.camera.position.z * this.tanHalfFov * viewportAspect;
+      const openHalfW = 16.45;
+      const minLeftShiftX = -canvasHalfWorldW + openHalfW + 0.55 - this.shelfRig.position.x;
+      const baseDetailShift = 0.75;
+      const detailOpenShiftX = this.detailOpen
+        ? Math.max(baseDetailShift, minLeftShiftX) * open
+        : 0;
+      const rawOpenPanX = detailOpenShiftX - this.smoothPx * 1.45 * openParallax;
+      const openPanX =
+        this.detailOpen && open > 0.25 ? Math.max(minLeftShiftX * open, rawOpenPanX) : rawOpenPanX;
+      const openTiltY = -this.smoothPx * 0.14 * openParallax;
       const openTiltX = this.smoothPy * 0.065 * openParallax;
 
-      return {
-        x: openPanX,
-        y: open * 1.15,
-        z: cat * 2.4 * (1 - open) + Math.abs(this.smoothPx) * 1.2 * openParallax,
-        rx: baseRotX + this.userRotX + this.smoothPy * 0.065 * pScale + openTiltX,
-        ry:
-          baseRotY +
-          this.userRotY +
-          this.smoothPx * 0.11 * pScale +
-          openTiltY -
-          this.hoverPeekBlend * (0.44 - cat * 0.18) * (1 - open),
-        rz: baseRotZ,
-        scale: 1,
-        visible: true
-      };
+      out.x = openPanX;
+      out.y = open * 1.2;
+      out.z = cat * 2.4 * (1 - open) + Math.abs(this.smoothPx) * 0.9 * openParallax;
+      out.rx = baseRotX + this.userRotX + this.smoothPy * 0.065 * pScale + openTiltX;
+      out.ry =
+        baseRotY +
+        this.userRotY +
+        this.smoothPx * 0.11 * pScale +
+        openTiltY -
+        this.hoverPeekBlend * (0.44 - cat * 0.18) * (1 - open);
+      out.rz = baseRotZ;
+      out.scale = 1;
+      out.visible = true;
+      return out;
     }
 
     if (inCatalogueRow) {
@@ -1183,38 +1432,38 @@ export class PressThreeStage {
       const spinePitch = 4.35;
       const hoverPull = this.hoveredIndex === index ? 0.85 : 0;
 
-      return {
-        x: sign * (baseGap + (rank - 1) * spinePitch),
-        y: 0,
-        z: -1.8 - (rank - 1) * 0.7 + hoverPull,
-        rx: 0,
-        ry: Math.PI * 0.5,
-        rz: 0,
-        scale: 0.99 - (rank - 1) * 0.01,
-        visible: true
-      };
+      out.x = sign * (baseGap + (rank - 1) * spinePitch);
+      out.y = 0;
+      out.z = -1.8 - (rank - 1) * 0.7 + hoverPull;
+      out.rx = 0;
+      out.ry = Math.PI * 0.5;
+      out.rz = 0;
+      out.scale = 0.99 - (rank - 1) * 0.01;
+      out.visible = true;
+      return out;
     }
 
     const sign = offset === 0 ? 1 : Math.sign(offset);
     const rank = Math.max(1, Math.abs(offset));
-    return {
-      x: sign * (30 + rank * 8),
-      y: this.shelfMode === "featured" ? -4 : 0,
-      z: -6,
-      rx: 0,
-      ry: Math.PI * 0.5,
-      rz: 0,
-      scale: 0.9,
-      visible: false
-    };
+    out.x = sign * (30 + rank * 8);
+    out.y = this.shelfMode === "featured" ? -4 : 0;
+    out.z = -6;
+    out.rx = 0;
+    out.ry = Math.PI * 0.5;
+    out.rz = 0;
+    out.scale = 0.9;
+    out.visible = false;
+    return out;
   }
 
   dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
+    window.removeEventListener("scroll", this.onWindowScroll);
     this.resizeObserver.disconnect();
     this.slots.forEach((s) => s.book.dispose());
     this.slots = [];
+    this.studioEnvTarget.dispose();
     this.shadowPlane.geometry.dispose();
     this.shadowMat.dispose();
     this.renderer.dispose();

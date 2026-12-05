@@ -132,10 +132,17 @@ export const mountNewPressApp = (): void => {
   const backdropCache = new Map<string, string>();
   const colophonPlateCache = new Map<string, readonly string[]>();
 
+  const FINE_ART_BACKDROP_SLUGS = new Set(["surfaces", "geometry", "interaction"]);
+
   const getBackdrop = (vol: VolumeDefinition): string => {
     let url = backdropCache.get(vol.slug);
     if (!url) {
-      url = generateBackdropDataUrl(vol);
+      if (FINE_ART_BACKDROP_SLUGS.has(vol.slug)) {
+        const cleanBase = basePath.endsWith("/") ? basePath : `${basePath}/`;
+        url = `${cleanBase}press-art/backdrop-${vol.slug}.jpg`;
+      } else {
+        url = generateBackdropDataUrl(vol);
+      }
       backdropCache.set(vol.slug, url);
     }
     return url;
@@ -185,13 +192,21 @@ export const mountNewPressApp = (): void => {
     return Math.min(FEATURED_VOLUME_COUNT - 1, s.activeIndex);
   };
 
+  let cachedCardH = stagePlate?.clientHeight || 600;
+  let lastSyncedScrollP = Number.NaN;
+  if (stagePlate) {
+    new ResizeObserver(() => {
+      cachedCardH = stagePlate.clientHeight || 600;
+      lastSyncedScrollP = Number.NaN;
+    }).observe(stagePlate);
+  }
+
   const updateCardsTrackPosition = (scrollP: number): void => {
     if (!cardsTrack || !stagePlate) return;
     if (state.detailOpen) {
       // In split details, pin the active book's card (or Card 0 for non-featured) cleanly in place
       const cardIdx = Math.min(FEATURED_VOLUME_COUNT - 1, state.activeIndex);
-      const cardH = stagePlate.clientHeight || 600;
-      const y = -cardIdx * (cardH + 18);
+      const y = -cardIdx * (cachedCardH + 18);
       cardsTrack.style.transform = `translate3d(0, ${y}px, 0)`;
       // Ensure non-featured volumes (4 & 5) show their own backdrop plate in Details!
       const vol = volumes[state.activeIndex];
@@ -211,7 +226,7 @@ export const mountNewPressApp = (): void => {
       }
     });
 
-    const cardH = stagePlate.clientHeight || 600;
+    const cardH = cachedCardH;
     const stride = cardH + 18;
     cardsTrack.style.transform = `translate3d(0, ${-scrollP * stride}px, 0)`;
   };
@@ -288,17 +303,28 @@ export const mountNewPressApp = (): void => {
       );
       const initP = scrollProgressForState(state);
       stage.setVolumes(volumes, state.activeIndex, initP);
+      if ("fonts" in document && document.fonts?.ready) {
+        const monoLoadedInitially = document.fonts.check('16px "Departure Mono"');
+        if (!monoLoadedInitially) {
+          void document.fonts.ready.then(() => {
+            stage?.refreshTypographyTextures();
+          });
+        }
+      }
     } catch (error) {
       console.warn("WebGL stage unavailable; showing editorial fallback.", error);
       document.body.classList.add("is-webgl-fallback");
     }
   }
 
-  // Keep stacked painting cards smoothly locked to stage's damped scrollP every animation frame!
+  // Keep stacked painting cards smoothly locked to stage's damped scrollP without idle DOM churn
   const syncCardsLoop = (): void => {
     requestAnimationFrame(syncCardsLoop);
     if (!stage || state.detailOpen) return;
-    updateCardsTrackPosition(stage.getSmoothScrollProgress());
+    const p = stage.getSmoothScrollProgress();
+    if (Math.abs(p - lastSyncedScrollP) < 1e-4) return;
+    lastSyncedScrollP = p;
+    updateCardsTrackPosition(p);
   };
   requestAnimationFrame(syncCardsLoop);
 
@@ -537,7 +563,7 @@ export const mountNewPressApp = (): void => {
     stage?.setShelfMode(state.shelfMode);
     stage?.setActiveIndex(state.activeIndex, state.spreadIndex);
     stage?.setDetailOpen(state.detailOpen);
-    stage?.setBookOpen(state.bookOpen, state.spreadIndex);
+    stage?.setBookOpen(state.bookOpen, state.spreadIndex, instant);
     stage?.setMagnifierEnabled(state.magnifier);
     stage?.setHighlighter(state.highlighter);
 
