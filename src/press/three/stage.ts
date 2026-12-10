@@ -356,6 +356,9 @@ export class PressThreeStage {
     });
     this.slots = volumes.map((volume, index) => {
       const book = new ArticulatedBook({ volume, maxAnisotropy: this.maxAnisotropy });
+      // ZYX order ensures screen-space CCW roll (+Z) composes cleanly after yaw (+Y) & pitch (X)
+      // across Featured scroll tumbles, Catalogue morph, and orbital inspection with zero order swaps.
+      book.root.rotation.order = "ZYX";
       book.root.userData.volumeIndex = index;
       book.caseMesh.userData.volumeIndex = index;
       book.root.traverse((child) => {
@@ -369,9 +372,9 @@ export class PressThreeStage {
         posX: 0,
         posY: 0,
         posZ: 0,
-        rotX: 0,
-        rotY: 0.34,
-        rotZ: 0.05,
+        rotX: -0.15,
+        rotY: 0.38,
+        rotZ: 0.11,
         scale: 1,
         lastOffset: offset
       };
@@ -980,10 +983,11 @@ export class PressThreeStage {
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
 
-    // 1. Smoothly follow continuous scroll progress & deterministic 540ms open-book cover swing
+    // 1. Smoothly follow continuous scroll progress & deterministic 580ms open-book cover swing
     const lambda = this.reducedMotion ? 40 : 9.0;
     this.prevScrollP = this.smoothScrollP;
-    this.smoothScrollP = damp(this.smoothScrollP, this.targetScrollP, this.reducedMotion ? 40 : 10.5, dt);
+    // Crisp 1:1 scrubbed scroll tracking (lambda = 18) with zero snap-back or sluggish lag
+    this.smoothScrollP = damp(this.smoothScrollP, this.targetScrollP, this.reducedMotion ? 40 : 18.0, dt);
     const scrollVel = (this.smoothScrollP - this.prevScrollP) / dt;
 
     const openDuration = this.reducedMotion ? 0.36 : 0.58;
@@ -1057,8 +1061,8 @@ export class PressThreeStage {
     const heightRatio = plateH / Math.max(1, cRect.height);
     const plateAspect = plateW / plateH;
 
-    const closedFitH = 23.68 / (2 * tanHalfFov * heightRatio * (this.detailOpen ? 0.72 : 0.78));
-    const closedFitW = 19.8 / (2 * tanHalfFov * heightRatio * plateAspect * 0.78);
+    const closedFitH = 23.68 / (2 * tanHalfFov * heightRatio * (this.detailOpen ? 0.74 : 0.82));
+    const closedFitW = 19.8 / (2 * tanHalfFov * heightRatio * plateAspect * 0.82);
     const featuredZ = Math.max(closedFitH, closedFitW);
 
     const catFitH = 23.68 / (2 * tanHalfFov * heightRatio * 0.76);
@@ -1205,39 +1209,50 @@ export class PressThreeStage {
 
       if (isFeaturedScroll) {
         if (slot.index < FEATURED_VOLUME_COUNT) {
-          // Continuous scroll-linked vertical tumble across Featured books 0 <-> 1 <-> 2
+          // Continuous scroll-linked 3D choreography across Featured books 0 <-> 1 <-> 2 (ZYX Euler):
+          // - Resting pose: rx = -0.15 (bottom page block subtly visible), ry = +0.38 (spine + front cover),
+          //   rz = +0.11 (+6 deg CCW cant).
+          // - Outgoing (d < 0): calm ease-in across 0..15%, then accelerates upward-right past the header
+          //   pitching backward (-X) and rolling CCW (+Z ~41 deg) to reveal the bottom page block.
+          // - Incoming (d > 0): rises from below nearly horizontal & spine-leading (~+87 deg CCW roll,
+          //   ~+124 deg Y yaw showing spine + back cover + bottom edge), then rolls upright & unfolds
+          //   into the front-cover resting pose across 55%..95%.
           const d = slot.index - this.smoothScrollP;
           const absD = Math.abs(d);
-          const visible = absD < 0.94;
+          const visible = absD < 0.88;
 
-          const pScale = this.reducedMotion ? 0 : Math.max(0, 1 - absD * 2.2);
+          const pScale = this.reducedMotion ? 0 : Math.max(0, 1 - absD * 2.4);
           const userInfluence = isActive ? Math.max(0, 1 - absD * 3.0) : 0;
 
           let x = 0;
           let y = 0;
           let z = 0;
-          let rx = -0.055;
-          let ry = 0.34;
-          let rz = 0.05;
+          let rx = -0.15;
+          let ry = 0.38;
+          let rz = 0.11;
 
           if (d < 0) {
-            const t = Math.min(1.4, -d);
-            const easeT = Math.pow(t, 1.05);
-            y = easeT * worldStrideY * 1.48;
-            x = easeT * 7.8;
-            z = easeT * 3.2;
-            rx = -0.055 - easeT * 0.52;
-            ry = 0.34 + easeT * 0.28;
-            rz = 0.05 + easeT * 0.62;
+            const t = Math.min(1.2, -d);
+            const liftEase = Math.pow(t, 1.62);
+            const rotEase = smoothstep(0.12, 0.70, t);
+            y = liftEase * worldStrideY * 1.92;
+            x = rotEase * 5.2;
+            z = rotEase * 2.6;
+            rx = -0.15 - rotEase * 0.68;
+            ry = 0.38 + rotEase * 0.24;
+            rz = 0.11 + rotEase * 0.66;
           } else if (d > 0) {
-            const t = Math.min(1.4, d);
-            const easeT = Math.pow(t, 1.05);
-            y = -easeT * worldStrideY * 1.18;
-            x = -easeT * 2.4;
-            z = easeT * 1.8;
-            rx = -0.055 + easeT * 0.82;
-            ry = 0.34 + easeT * 0.46;
-            rz = 0.05 - easeT * 1.08;
+            const t = Math.min(1.2, d);
+            const dropEase = Math.pow(t, 1.24);
+            const yawEase = smoothstep(0.18, 0.48, t);
+            const rollEase = smoothstep(0.14, 0.58, t);
+            const settleTail = clamp(t * 0.14, 0, 0.06);
+            y = -dropEase * worldStrideY * 1.24;
+            x = -Math.sin(Math.min(1, t / 0.65) * Math.PI) * 2.1;
+            z = Math.sin(Math.min(1, t / 0.68) * Math.PI) * 1.6;
+            rx = -0.15 + yawEase * 0.44;
+            ry = 0.38 + yawEase * 1.82 + settleTail * 0.4;
+            rz = 0.11 + rollEase * 1.42 + settleTail * 0.5;
           }
 
           slot.posX = x;
@@ -1252,13 +1267,13 @@ export class PressThreeStage {
           slot.rotZ = rz;
           slot.scale = 1;
           slot.book.root.visible = visible;
-          slot.book.setCastShadow(absD < 0.68);
+          slot.book.setCastShadow(absD < 0.56);
         } else {
           slot.book.root.visible = false;
           slot.book.setCastShadow(false);
         }
       } else if (isCatalogueMorph) {
-        // Exact 3-phase Stripe Press morph from last Featured book into [ FULL CATALOGUE ]:
+        // Exact 3-phase morph from last Featured book into [ FULL CATALOGUE ]:
         //  Phase 1 (u: 0.00 -> 0.28): center book straightens & rotates 90 deg spine-out
         //  Phase 2 (u: 0.20 -> 0.72): ALL flanking books rise cleanly from BELOW in a center-first arched V-stagger
         //  Phase 3 (u: 0.68 -> 1.00): flanking spines part horizontally & center book rotates 90 deg face-forward!
@@ -1269,14 +1284,14 @@ export class PressThreeStage {
 
         if (isActive) {
           const ry =
-            0.34 * (1 - turnSpine) +
+            0.38 * (1 - turnSpine) +
             Math.PI * 0.5 * turnSpine * (1 - part);
           slot.posX = 0;
           slot.posY = 0;
           slot.posZ = part * 2.4;
-          slot.rotX = -0.055 * (1 - turnSpine);
+          slot.rotX = -0.15 * (1 - turnSpine);
           slot.rotY = ry;
-          slot.rotZ = 0.05 * (1 - turnSpine);
+          slot.rotZ = 0.11 * (1 - turnSpine);
           slot.scale = 1;
           slot.book.root.visible = true;
           slot.book.setCastShadow(true);
@@ -1326,8 +1341,8 @@ export class PressThreeStage {
         const accelY = (liveVelY - this.prevVelY) / dt;
         this.prevVelY = liveVelY;
         this.dragInstantVelY *= Math.exp(-14 * dt);
-        // Also let brisk vertical scroll gently breathe the hinged covers & paper halves!
-        const scrollFlutter = Math.abs(scrollVel) * 0.45;
+        // Gently breathe the hinged covers & paper halves during brisk scroll without fluttering open
+        const scrollFlutter = Math.abs(scrollVel) * 0.26;
         // Hovering the settled active closed book gently cracks the front cover ajar!
         slot.book.stepFlexPhysics(
           dt,
@@ -1340,7 +1355,7 @@ export class PressThreeStage {
         if (slot.book.getOpenProgress() > 0) {
           slot.book.setOpenProgress(0);
         }
-        const scrollFlutter = isFeaturedScroll ? Math.abs(scrollVel) * 0.42 : 0;
+        const scrollFlutter = isFeaturedScroll ? Math.abs(scrollVel) * 0.24 : 0;
         slot.book.stepFlexPhysics(dt, scrollFlutter, 0, false, false);
       }
 
@@ -1383,9 +1398,9 @@ export class PressThreeStage {
       const open = this.currentOpen;
       const pScale = this.reducedMotion ? 0 : 1 - open * 0.75;
 
-      const closedRotY = 0.34 * (1 - cat);
-      const closedRotX = -0.055 * (1 - cat);
-      const closedRotZ = 0.05 * (1 - cat);
+      const closedRotY = 0.38 * (1 - cat);
+      const closedRotX = -0.15 * (1 - cat);
+      const closedRotZ = 0.11 * (1 - cat);
 
       const baseRotY = closedRotY * (1 - open);
       // Negative X pitch tilts the bottom tail-edge toward the reader (right-hand rule:

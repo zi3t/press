@@ -184,6 +184,34 @@ export const mountNewPressApp = (): void => {
   let pillHideTimer = 0;
   let savedCatalogueIndex = FEATURED_VOLUME_COUNT - 1;
   let ignoreScrollUntil = 0;
+  let scrollAnimRaf = 0;
+  let lastProgrammaticScrollY = 0;
+  let autoTourTimer = 0;
+  let autoTourCancelled = false;
+  let autoTourActive = false;
+
+  const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const easeInOutCubic = (t: number): number =>
+    t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+  const cancelScrollAnim = (): void => {
+    if (scrollAnimRaf) {
+      cancelAnimationFrame(scrollAnimRaf);
+      scrollAnimRaf = 0;
+    }
+  };
+
+  const cancelFirstEntryAutoTour = (): void => {
+    autoTourCancelled = true;
+    if (autoTourTimer) {
+      window.clearTimeout(autoTourTimer);
+      autoTourTimer = 0;
+    }
+    if (autoTourActive) {
+      autoTourActive = false;
+      cancelScrollAnim();
+    }
+  };
 
   const getScrollStepPx = (): number => Math.max(320, Math.round(window.innerHeight * 0.92));
 
@@ -231,13 +259,56 @@ export const mountNewPressApp = (): void => {
     cardsTrack.style.transform = `translate3d(0, ${-scrollP * stride}px, 0)`;
   };
 
-  const scrollToProgress = (targetP: number, smooth = true): void => {
+  const scrollToProgress = (
+    targetP: number,
+    smooth = true,
+    durationOverrideMs?: number,
+    onComplete?: () => void
+  ): void => {
     if (state.detailOpen || state.bookOpen) return;
-    const top = Math.round(targetP * getScrollStepPx());
-    if (!smooth) {
+    cancelScrollAnim();
+    const stepPx = getScrollStepPx();
+    const targetTop = Math.round(targetP * stepPx);
+    if (!smooth || prefersReducedMotion) {
       ignoreScrollUntil = performance.now() + 80;
+      lastProgrammaticScrollY = targetTop;
+      window.scrollTo({ top: targetTop, behavior: "instant" });
+      onComplete?.();
+      return;
     }
-    window.scrollTo({ top, behavior: smooth ? "smooth" : "instant" });
+
+    const startTop = window.scrollY;
+    const delta = targetTop - startTop;
+    if (Math.abs(delta) < 1) {
+      onComplete?.();
+      return;
+    }
+
+    const curP = startTop / stepPx;
+    const hopSpan = Math.abs(targetP - curP);
+    const entersCatalogue = targetP >= FEATURED_VOLUME_COUNT - 0.05 && curP < FEATURED_VOLUME_COUNT - 0.2;
+    const durationMs =
+      durationOverrideMs ??
+      (entersCatalogue && hopSpan <= 1.25
+        ? 1650
+        : Math.round(Math.min(1850, 620 + hopSpan * 360)));
+
+    const startTime = performance.now();
+    const step = (now: number): void => {
+      const elapsed = now - startTime;
+      const rawT = Math.min(1, Math.max(0, elapsed / durationMs));
+      const eased = easeInOutCubic(rawT);
+      const nextY = startTop + delta * eased;
+      lastProgrammaticScrollY = nextY;
+      window.scrollTo({ top: nextY, behavior: "instant" });
+      if (rawT < 1) {
+        scrollAnimRaf = requestAnimationFrame(step);
+      } else {
+        scrollAnimRaf = 0;
+        onComplete?.();
+      }
+    };
+    scrollAnimRaf = requestAnimationFrame(step);
   };
 
   const setCoverPillsVisible = (visible: boolean): void => {
@@ -617,6 +688,7 @@ export const mountNewPressApp = (): void => {
     patch: Partial<CatalogueState>,
     historyMode: "push" | "replace" | "none" = "replace"
   ): void => {
+    cancelFirstEntryAutoTour();
     const prevDetail = state.detailOpen;
     const prevBookOpen = state.bookOpen;
     state = { ...state, ...patch };
@@ -664,6 +736,7 @@ export const mountNewPressApp = (): void => {
   };
 
   const triggerVerticalStep = (direction: 1 | -1): void => {
+    cancelFirstEntryAutoTour();
     const { next, changed } = stepVerticalShelf(state, direction, volumes.length);
     if (!changed) return;
     if (next.shelfMode === "catalogue") {
@@ -694,6 +767,10 @@ export const mountNewPressApp = (): void => {
     () => {
       if (state.detailOpen || state.bookOpen) return;
       if (performance.now() < ignoreScrollUntil) return;
+      if (Math.abs(window.scrollY - lastProgrammaticScrollY) > 6) {
+        cancelFirstEntryAutoTour();
+        cancelScrollAnim();
+      }
 
       const stepPx = getScrollStepPx();
       const rawP = Math.max(0, Math.min(FEATURED_VOLUME_COUNT, window.scrollY / stepPx));
@@ -943,12 +1020,80 @@ export const mountNewPressApp = (): void => {
   });
   tickerWrap?.addEventListener("transitionend", () => centerTicker(false));
 
+  // Cancel first-entry auto-tour (and any active smooth scroll jump) immediately on real user input
+  // Pointer move / mouseleave intentionally do NOT cancel or trigger the auto-tour.
+  const onUserInterrupt = (): void => {
+    cancelFirstEntryAutoTour();
+    cancelScrollAnim();
+  };
+  window.addEventListener("wheel", onUserInterrupt, { passive: true });
+  window.addEventListener("touchstart", onUserInterrupt, { passive: true });
+  window.addEventListener("pointerdown", onUserInterrupt, { passive: true });
+
+  // First-entry hands-off auto-tour:
+  // Waits ~4.8s after cold load at Featured Book 0, then steps down through each Featured book
+  // in ~980ms cubic ease-in-out hops separated by 2.0s pauses, finishing with a 1.85s morph into
+  // [ FULL CATALOGUE ] and stopping permanently there.
+  const startFirstEntryAutoTour = (): void => {
+    if (
+      autoTourCancelled ||
+      prefersReducedMotion ||
+      state.shelfMode !== "featured" ||
+      state.activeIndex !== 0 ||
+      state.detailOpen ||
+      state.bookOpen ||
+      window.scrollY > 10
+    ) {
+      return;
+    }
+
+    const hops: readonly { readonly targetP: number; readonly durationMs: number; readonly pauseAfterMs: number }[] = [
+      { targetP: 1, durationMs: 980, pauseAfterMs: 2000 },
+      { targetP: 2, durationMs: 980, pauseAfterMs: 2000 },
+      { targetP: FEATURED_VOLUME_COUNT, durationMs: 1850, pauseAfterMs: 0 }
+    ];
+
+    const runHop = (hopIndex: number): void => {
+      if (autoTourCancelled || state.detailOpen || state.bookOpen) {
+        autoTourActive = false;
+        return;
+      }
+      const hop = hops[hopIndex];
+      if (!hop) {
+        autoTourActive = false;
+        return;
+      }
+      autoTourActive = true;
+      scrollToProgress(hop.targetP, true, hop.durationMs, () => {
+        if (autoTourCancelled) {
+          autoTourActive = false;
+          return;
+        }
+        if (hopIndex + 1 < hops.length) {
+          autoTourTimer = window.setTimeout(() => {
+            autoTourTimer = 0;
+            runHop(hopIndex + 1);
+          }, hop.pauseAfterMs);
+        } else {
+          autoTourActive = false;
+        }
+      });
+    };
+
+    autoTourTimer = window.setTimeout(() => {
+      autoTourTimer = 0;
+      if (autoTourCancelled || state.detailOpen || state.bookOpen || window.scrollY > 10) return;
+      runHop(0);
+    }, 4800);
+  };
+
   // Initial sync
   const initP = scrollProgressForState(state);
   renderUI(true);
   if (!state.detailOpen && !state.bookOpen) {
     scrollToProgress(initP, false);
     updateCardsTrackPosition(initP);
+    startFirstEntryAutoTour();
   }
   document.fonts?.ready.then(() => centerTicker(true));
 };
