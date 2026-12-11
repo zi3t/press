@@ -921,31 +921,46 @@ export class ArticulatedBook {
     this.caseMesh.castShadow = true;
     closedInner.add(this.caseMesh);
 
-    const endpaperMat = new THREE.MeshStandardMaterial({
-      map: this.atlas.endpaper,
+    const frontEndpaperMat = new THREE.MeshStandardMaterial({
+      map: this.atlas.leftPastedown,
       roughness: 0.9,
       metalness: 0.0,
       envMapIntensity: 0.44,
       normalMap: shared.openPaperNormal,
       normalScale: new THREE.Vector2(0.18, 0.18)
     });
-    const endpaperW = JOINT_END - FORE_EDGE - 0.65;
-    const endpaperH = HALF_HEIGHT * 2 - 0.65;
-    const innerBoardOffset = (BOARD_X - CASE_R) * widen - 0.045;
+    const backEndpaperMat = new THREE.MeshStandardMaterial({
+      map: this.atlas.rightPastedown,
+      roughness: 0.9,
+      metalness: 0.0,
+      envMapIntensity: 0.44,
+      normalMap: shared.openPaperNormal,
+      normalScale: new THREE.Vector2(0.18, 0.18)
+    });
+    const turnInMargin = 0.26;
+    const zForeInner = FORE_EDGE + turnInMargin;
+    const zSpineInner = JOINT_END - 0.22;
+    const endpaperW = zSpineInner - zForeInner;
+    const endpaperH = (HALF_HEIGHT - turnInMargin) * 2;
+    const localZCenter = (zForeInner + zSpineInner) * 0.5 - JOINT_END;
+    const boardInnerLocalX = CASE_R * widen + 0.002;
 
+    // Pivot matches book-shader.ts French-joint hinge (+BOARD_X * widen, JOINT_END) 1:1
     const frontLinerGeom = new THREE.PlaneGeometry(endpaperW, endpaperH);
-    const frontLiner = new THREE.Mesh(frontLinerGeom, endpaperMat);
+    const frontLiner = new THREE.Mesh(frontLinerGeom, frontEndpaperMat);
     frontLiner.rotation.y = -Math.PI * 0.5;
-    frontLiner.position.set(0, 0, -endpaperW * 0.5 - 0.25);
-    this.frontEndpaperPivot.position.set(innerBoardOffset, 0, JOINT_END);
+    frontLiner.position.set(-boardInnerLocalX, 0, localZCenter);
+    this.frontEndpaperPivot.position.set(BOARD_X * widen, 0, JOINT_END);
+    this.frontEndpaperPivot.visible = false;
     this.frontEndpaperPivot.add(frontLiner);
     closedInner.add(this.frontEndpaperPivot);
 
     const backLinerGeom = new THREE.PlaneGeometry(endpaperW, endpaperH);
-    const backLiner = new THREE.Mesh(backLinerGeom, endpaperMat);
+    const backLiner = new THREE.Mesh(backLinerGeom, backEndpaperMat);
     backLiner.rotation.y = Math.PI * 0.5;
-    backLiner.position.set(0, 0, -endpaperW * 0.5 - 0.25);
-    this.backEndpaperPivot.position.set(-innerBoardOffset, 0, JOINT_END);
+    backLiner.position.set(boardInnerLocalX, 0, localZCenter);
+    this.backEndpaperPivot.position.set(-BOARD_X * widen, 0, JOINT_END);
+    this.backEndpaperPivot.visible = false;
     this.backEndpaperPivot.add(backLiner);
     closedInner.add(this.backEndpaperPivot);
 
@@ -1222,38 +1237,22 @@ export class ArticulatedBook {
 
   stepFlexPhysics(
     dt: number,
-    angularVelY: number,
-    angularAccelY: number,
+    spinSpeed: number,
+    _angularAccelY: number,
     dragging: boolean,
     hovering = false
   ): void {
-    const speed = Math.abs(angularVelY);
-    const dir = angularVelY >= 0 ? 1 : -1;
+    // Only the front cover board hinges cleanly ajar (~24 deg) on hover peek,
+    // and gently catches centrifugal breeze during fast thrown spins (up to ~50 deg),
+    // while the paper text block stays one solid monolithic block flush against the shut back cover!
+    const hoverFrontCover = hovering && !dragging ? 0.42 : 0;
+    const spinFrontCover = !dragging ? clamp((Math.abs(spinSpeed) - 2.4) * 0.042, 0, 0.88) : 0;
+    const targetFrontCover = Math.max(hoverFrontCover, spinFrontCover);
 
-    const hoverFrontCover = hovering && !dragging ? 0.34 : 0;
-    const hoverFrontPaper = hovering && !dragging ? 0.065 : 0;
-
-    const energy = clamp(speed * 0.14 + Math.abs(angularAccelY) * 0.012 + (dragging ? 0.055 : 0), 0, 0.44);
-    const trailBoost = dir > 0 ? 1.25 : 0.72;
-    const leadBoost = dir > 0 ? 0.72 : 1.25;
-
-    const targetFrontCover = clamp(Math.max(hoverFrontCover, energy * trailBoost), 0, 0.46);
-    const targetBackCover = clamp(energy * leadBoost, 0, 0.46);
-    const targetFrontPaper = clamp(Math.max(hoverFrontPaper, targetFrontCover * 0.52), 0, 0.24);
-    const targetBackPaper = clamp(targetBackCover * 0.52, 0, 0.24);
-
-    const kick = clamp(angularAccelY * 0.008, -0.4, 0.4);
-    if (Math.abs(kick) > 0.02) {
-      this.frontCoverSpring.velocity += Math.max(0, kick) * 2.2;
-      this.backCoverSpring.velocity += Math.max(0, -kick) * 2.2;
-      this.frontPaperSpring.velocity += Math.max(0, kick) * 1.1;
-      this.backPaperSpring.velocity += Math.max(0, -kick) * 1.1;
-    }
-
-    stepSpring(this.frontCoverSpring, targetFrontCover, dt, 0.52);
-    stepSpring(this.backCoverSpring, targetBackCover, dt, 0.52);
-    stepSpring(this.frontPaperSpring, targetFrontPaper, dt, 0.28);
-    stepSpring(this.backPaperSpring, targetBackPaper, dt, 0.28);
+    stepSpring(this.frontCoverSpring, targetFrontCover, dt, 0.92);
+    stepSpring(this.backCoverSpring, 0, dt, 0.52);
+    stepSpring(this.frontPaperSpring, 0, dt, 0.28);
+    stepSpring(this.backPaperSpring, 0, dt, 0.28);
 
     this.applyHingeAngles();
   }
@@ -1262,25 +1261,16 @@ export class ArticulatedBook {
     const openFan = this.openProgress <= OPEN_SWAP_T ? (this.openProgress / OPEN_SWAP_T) * 0.06 : 0.06;
 
     const frontCover = clamp(this.frontCoverSpring.angle + openFan, 0, 1.35);
-    const backCover = clamp(this.backCoverSpring.angle * (1 - openFan * 8), 0, 1.35);
-    const frontPaper = clamp(
-      Math.min(this.frontPaperSpring.angle, Math.max(0, frontCover - 0.028)),
-      0,
-      1.15
-    );
-    const backPaper = clamp(
-      Math.min(this.backPaperSpring.angle, Math.max(0, backCover - 0.028)),
-      0,
-      1.15
-    );
 
     this.closedMaterial.uniforms.uFrontAngle!.value = frontCover;
-    this.closedMaterial.uniforms.uBackAngle!.value = backCover;
+    this.closedMaterial.uniforms.uBackAngle!.value = 0;
 
+    this.frontEndpaperPivot.visible = frontCover > 0.004;
     this.frontEndpaperPivot.rotation.y = -frontCover;
-    this.backEndpaperPivot.rotation.y = backCover;
-    this.frontPagesPivot.rotation.y = -frontPaper;
-    this.backPagesPivot.rotation.y = backPaper;
+    this.backEndpaperPivot.visible = false;
+    this.backEndpaperPivot.rotation.y = 0;
+    this.frontPagesPivot.rotation.y = 0;
+    this.backPagesPivot.rotation.y = 0;
   }
 
   updateLighting(input: BookLightRigInput): void {
@@ -1771,10 +1761,16 @@ export class ArticulatedBook {
     this.closedMaterial.dispose();
     this.openOuterMaterial.dispose();
     this.frontEndpaperPivot.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) obj.geometry.dispose();
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+        if (!Array.isArray(obj.material)) obj.material.dispose();
+      }
     });
     this.backEndpaperPivot.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) obj.geometry.dispose();
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+        if (!Array.isArray(obj.material)) obj.material.dispose();
+      }
     });
     this.openGroup.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {

@@ -650,8 +650,9 @@ body.is-magnifier-on .press-cover-pills {
 }
 
 .press-cover-pill:hover {
-  background: rgba(18, 17, 15, 0.86);
-  border-color: rgba(255, 250, 240, 0.42);
+  background: rgba(246, 240, 226, 0.94);
+  color: #191715;
+  border-color: rgba(25, 23, 21, 0.22);
   transform: translateY(-1px);
 }
 

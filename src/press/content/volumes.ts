@@ -64,7 +64,7 @@ export interface VolumeVisualTheme {
   /** Endpaper geometric motif colors [bg, line] */
   readonly endpaper: readonly [string, string];
   /** Procedural cover illustration style */
-  readonly coverMotif: "alpine" | "marbled" | "kinetic" | "strata" | "blueprint";
+  readonly coverMotif: "alpine" | "marbled" | "kinetic" | "strata" | "blueprint" | "horology" | "catenary";
   /** Cover material texture type */
   readonly baseTexture: "buckram" | "linen" | "paper" | "cardboard";
   /** Cover thickness in cm */
@@ -1094,7 +1094,689 @@ const rawDemoVolumes: readonly VolumeDefinition[] = [
   }
 ];
 
-export const demoVolumes: readonly VolumeDefinition[] = rawDemoVolumes.map((volume) => ({
+interface CollectorVolumeSeed {
+  readonly slug: string;
+  readonly serial: string;
+  readonly eyebrow: string;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly author: string;
+  readonly editionYear: string;
+  readonly pages: number;
+  readonly description: string;
+  readonly longDescription: readonly string[];
+  readonly aboutAuthor: string;
+  readonly praiseQuote: string;
+  readonly praiseAuthor: string;
+  readonly praiseRole: string;
+  readonly chapterOneTitle: string;
+  readonly chapterOneSub: string;
+  readonly chapterOneBody: readonly string[];
+  readonly chapterTwoTitle: string;
+  readonly chapterTwoSub: string;
+  readonly chapterTwoBody: readonly string[];
+  readonly diagramKind: "surfaces" | "geometry" | "interaction" | "routing" | "integration";
+  readonly diagramTitle: string;
+  readonly diagramCaption: string;
+  readonly colophonSummary: string;
+  readonly theme: VolumeVisualTheme;
+}
+
+const buildCollectorVolume = (seed: CollectorVolumeSeed): VolumeDefinition => ({
+  routeUrl: `/press/${seed.slug}/`,
+  slug: seed.slug,
+  title: seed.title,
+  format: "Hardcover",
+  author: seed.author,
+  byline: `${seed.author} · ${seed.editionYear}`,
+  editionYear: seed.editionYear,
+  description: seed.description,
+  longDescription: seed.longDescription,
+  aboutAuthor: seed.aboutAuthor,
+  praise: [
+    {
+      quote: seed.praiseQuote,
+      author: seed.praiseAuthor,
+      role: seed.praiseRole
+    },
+    {
+      quote:
+        "Every chapter balances historical craft with exact physical measurements you can immediately test in the studio.",
+      author: "Editorial Board",
+      role: "ZI3T Press Monograph Series"
+    }
+  ],
+  colophon: {
+    details: [
+      `Trim: 15.88cm × 23.50cm / 6.25in × 9.25in`,
+      `Binding: Smyth-sewn hardcover over 3mm greyboard`,
+      `Edition: First ZI3T Press Monograph (${seed.editionYear})`,
+      `Extent: ${seed.pages} pages · archival uncoated stock`
+    ],
+    typefaces: [
+      "Display & Text: Ivar Text / Newsreader",
+      "Technical Marginalia: Departure Mono",
+      "UI Chrome: SF Pro / Helvetica Neue"
+    ],
+    materials: [
+      `Casewrap: Starch-filled woven ${seed.theme.baseTexture}`,
+      "Endpapers: Engraved geometric rag stock",
+      "Text Stock: 90gsm acid-free warm cotton ivory"
+    ],
+    techniques: [
+      "Blind debossing & two-tone metallic foil stamping",
+      "Continuous rolled-edge case wrapping over French joints",
+      "Braided silk-thread headband & tailband"
+    ]
+  },
+  theme: seed.theme,
+  spreads: [
+    {
+      index: 0,
+      label: "3",
+      left: { kind: "blank" },
+      right: {
+        kind: "halftitle",
+        heading: seed.title,
+        subheading: seed.subtitle,
+        caption: seed.author
+      }
+    },
+    {
+      index: 1,
+      label: "8 — 9",
+      left: {
+        kind: "copyright",
+        heading: seed.title,
+        paragraphs: [
+          `Copyright © ${seed.editionYear} ${seed.author}. Published by ZI3T Press.`,
+          "Set in archival serif and monospace specimen faces. Printed and bound for durable study."
+        ]
+      },
+      right: {
+        kind: "contents",
+        runningHead: "CONTENTS",
+        pageNumber: "9",
+        heading: "Contents",
+        entries: [
+          { group: "PART I · FOUNDATIONS", label: `1. ${seed.chapterOneTitle}`, page: "14" },
+          { label: `2. ${seed.chapterTwoTitle}`, page: "62" },
+          { group: "PART II · FIELD PLATES", label: "3. Instruments & Calibration", page: "118" },
+          { label: "4. Workshop Notes & Plates", page: "184" },
+          { label: "Colophon & Index", page: String(seed.pages - 12) }
+        ]
+      }
+    },
+    {
+      index: 2,
+      label: "16 — 17",
+      left: {
+        kind: "chapter",
+        runningHead: seed.title.toUpperCase(),
+        pageNumber: "16",
+        heading: seed.chapterOneTitle,
+        subheading: seed.chapterOneSub,
+        paragraphs: seed.chapterOneBody
+      },
+      right: {
+        kind: "chapter",
+        runningHead: seed.chapterTwoTitle.toUpperCase(),
+        pageNumber: "17",
+        heading: seed.chapterTwoTitle,
+        subheading: seed.chapterTwoSub,
+        paragraphs: seed.chapterTwoBody
+      }
+    },
+    {
+      index: 3,
+      label: "120 — 121",
+      left: {
+        kind: "diagram",
+        runningHead: "PLATE SPECIMEN",
+        pageNumber: "120",
+        heading: seed.diagramTitle,
+        diagramKind: seed.diagramKind,
+        caption: seed.diagramCaption
+      },
+      right: {
+        kind: "chapter",
+        runningHead: "STUDIO NOTES",
+        pageNumber: "121",
+        paragraphs: [
+          seed.longDescription[0] ?? seed.description,
+          seed.longDescription[1] ?? seed.colophonSummary
+        ]
+      }
+    },
+    {
+      index: 4,
+      label: `${seed.pages - 12} — ${seed.pages - 11}`,
+      left: {
+        kind: "colophon",
+        runningHead: "COLOPHON",
+        pageNumber: String(seed.pages - 12),
+        heading: "Production Notes",
+        paragraphs: [seed.colophonSummary]
+      },
+      right: { kind: "endpaper" }
+    }
+  ],
+  spine: {
+    eyebrow: seed.eyebrow,
+    serial: seed.serial,
+    ariaLabel: `Open ${seed.title}`
+  }
+});
+
+const extraCollectorVolumes: readonly VolumeDefinition[] = [
+  buildCollectorVolume({
+    slug: "typography",
+    serial: "06",
+    eyebrow: "Typesetting",
+    title: "Field Typesetting",
+    subtitle: "Dividers, Lead, and Proportion on the Page",
+    author: "Soren Lindqvist",
+    editionYear: "2026",
+    pages: 336,
+    description:
+      "Measure optical margins, classical page canons, and lead-cast proportion systems across five centuries of bookmaking.",
+    longDescription: [
+      "A page succeeds before a single sentence is read. Proportion between inner gutter, outer thumb margin, and head-to-tail whitespace determines whether a reader relaxes into long-form prose or fights the frame.",
+      "Field Typesetting pairs archival page canons with steel-divider constructions, showing how Renaissance workshops balanced text-block density, running heads, and folios across varied trim sizes."
+    ],
+    aboutAuthor:
+      "Soren Lindqvist is a typographer and punchcutter based in Basel, consulting for independent presses and type foundries.",
+    praiseQuote: "The clearest geometric treatise on book margins written in the last thirty years.",
+    praiseAuthor: "Maren Albers",
+    praiseRole: "Director, Alpine Book Arts",
+    chapterOneTitle: "The Canon of Margins",
+    chapterOneSub: "Constructing harmonious gutters without arbitrary grids",
+    chapterOneBody: [
+      "Open a sewn hardcover and notice how the inner margins meet across the valley of the spine. Because curvature foreshortens the inner eighth of every leaf, a truly balanced spread gives the outer margin roughly twice the breathing room of the gutter.",
+      "Using simple diagonal constructions from spine corner to fore-edge, early printers locked line measure directly to the paper's natural aspect ratio."
+    ],
+    chapterTwoTitle: "Optical Weight & Rhythm",
+    chapterTwoSub: "Leading, ink spread, and rag-paper absorption",
+    chapterTwoBody: [
+      "Ink never lands cleanly on cotton rag the way pixels sit on glass. Micro-capillary spread softens crisp hairlines and thickens serifs by two to four percent, rewarding slightly tighter tracking and generous vertical leading."
+    ],
+    diagramKind: "geometry",
+    diagramTitle: "Fig 2.1 — Classical Nine-Division Spread Canon",
+    diagramCaption: "Diagonal proportion lines lock inner gutter, outer thumb margin, and baseline rhythm across opposing leaves.",
+    colophonSummary:
+      "Bound in raw sandstone linen with dark charcoal impression and hairline gold-leaf divider seams.",
+    theme: {
+      cloth: "#d9d0bd",
+      ink: "#1c1a16",
+      foil: ["#c8a653", "#ebd28a"],
+      paper: "#f3eee2",
+      headband: ["#c8a653", "#2b2822"],
+      endpaper: ["#dfdacf", "#2c2a24"],
+      coverMotif: "alpine",
+      baseTexture: "linen",
+      thickness: 3.18,
+      backdropPalette: ["#ece4d4", "#ddd0b8", "#c2aa84", "#6e5c42", "#c8a653"],
+      detailGradientMorning: ["#eae4d8", "#dfd6c4", "#d4c8b2"],
+      accent: "#9e7c32"
+    }
+  }),
+  buildCollectorVolume({
+    slug: "acoustics",
+    serial: "07",
+    eyebrow: "Acoustics",
+    title: "Room Acoustics",
+    subtitle: "Standing Waves, Resonance, and Quiet Architecture",
+    author: "Amara Osei",
+    editionYear: "2026",
+    pages: 312,
+    description:
+      "Trace harmonic nodal lines, wooden diffusion baffles, and reverberation decay inside concert halls and reading rooms.",
+    longDescription: [
+      "Every room is a resonant instrument whose geometry shapes silence as much as sound. From Chladni nodal plates to slatted cedar diffusers, Room Acoustics maps how physical surfaces scatter, trap, and warm human speech.",
+      "Each chapter pairs architectural floorplans with standing-wave interference plates so architects and builders can tune stillness with timber, plaster, and proportion."
+    ],
+    aboutAuthor:
+      "Amara Osei is an architectural acoustician and visiting lecturer in spatial sound design in London.",
+    praiseQuote: "Turns invisible pressure waves into something as legible and tactile as timber joinery.",
+    praiseAuthor: "Henrik Lind",
+    praiseRole: "Principal, Nordic Hall Studio",
+    chapterOneTitle: "Nodal Geometry",
+    chapterOneSub: "Reading standing waves on vibrating plates",
+    chapterOneBody: [
+      "Sprinkle fine sand across a brass plate and draw a violin bow along its edge: chaos resolves instantaneously into crisp symmetrical curves where vertical velocity drops to zero.",
+      "Rooms obey the same boundary conditions in three dimensions, concentrating low-frequency energy into corners while carving quiet valleys across the center."
+    ],
+    chapterTwoTitle: "Timber & Diffusion",
+    chapterTwoSub: "Scattering reflections without deadening warmth",
+    chapterTwoBody: [
+      "Flat drywall creates harsh flutter echoes; deep acoustic foam kills liveliness altogether. Stepped quadratic wooden wells break specular reflections into an enveloping, natural decay tail."
+    ],
+    diagramKind: "interaction",
+    diagramTitle: "Fig 3.1 — Harmonic Interference & Reverberation Decay",
+    diagramCaption: "Standing-wave modal spacing plotted against RT60 decay across plaster, stone, and slatted timber.",
+    colophonSummary:
+      "Casebound in deep forest-emerald buckram stamped in luminous champagne gold leaf.",
+    theme: {
+      cloth: "#1c3f34",
+      ink: "#f2ebd8",
+      foil: ["#d6bf78", "#f3e2a8"],
+      paper: "#f3eee2",
+      headband: ["#d6bf78", "#17332a"],
+      endpaper: ["#dfdacf", "#2c2a24"],
+      coverMotif: "marbled",
+      baseTexture: "buckram",
+      thickness: 3.05,
+      backdropPalette: ["#dce5df", "#c0d1c6", "#89a394", "#274036", "#d6bf78"],
+      detailGradientMorning: ["#e3eae5", "#d3dfd7", "#c4d4ca"],
+      accent: "#2e6b57"
+    }
+  }),
+  buildCollectorVolume({
+    slug: "materials",
+    serial: "08",
+    eyebrow: "Pigments",
+    title: "Pigment & Binder",
+    subtitle: "Earth Ochres, Lapis, and Mineral Fresco Chemistry",
+    author: "Clara Morales",
+    editionYear: "2025",
+    pages: 368,
+    description:
+      "An archival studio manual on grinding raw earth ochres, ultramarine, lime plaster, and oil binders that endure centuries.",
+    longDescription: [
+      "Before synthetic tubes standardized every hue into uniform flatness, color was geology: crushed azurite, roasted sienna clay, chalk whiting, and linseed pressed cold from flax.",
+      "Pigment & Binder documents particle size, refractive index, and drying chemistry so painters and conservators can understand why hand-mulled mineral layers glow from within."
+    ],
+    aboutAuthor:
+      "Clara Morales leads paintings conservation research in Madrid and curates a historic dry-pigment archive.",
+    praiseQuote: "Reads like a Renaissance workshop ledger updated with modern optical physics.",
+    praiseAuthor: "Dario Bellini",
+    praiseRole: "Chief Conservator, Florence",
+    chapterOneTitle: "Particle & Refraction",
+    chapterOneSub: "Why coarse mineral crystals scatter light differently",
+    chapterOneBody: [
+      "Grind natural lapis lazuli too fine and its deep cathedral blue collapses into dusty grey. Preserve angular crystal facets suspended in translucent walnut oil and incident light bounces internally before returning saturated to the eye."
+    ],
+    chapterTwoTitle: "Lime, Wax & Oil",
+    chapterTwoSub: "Choosing binders for permanence and matte sheen",
+    chapterTwoBody: [
+      "True buon fresco locks pigment inside recrystallizing calcium carbonate as wet lime plaster cures—turning color and wall into a single stone surface."
+    ],
+    diagramKind: "surfaces",
+    diagramTitle: "Fig 1.4 — Multi-Layer Glaze & Impasto Scattering",
+    diagramCaption: "Refractive index contrast between mineral pigment grains, cold-pressed linseed oil, and chalk gesso.",
+    colophonSummary:
+      "Bound in deep Venetian oxblood cloth with gold-foil mineral strata impression.",
+    theme: {
+      cloth: "#5c2725",
+      ink: "#f6ecd8",
+      foil: ["#d9af52", "#f5da8c"],
+      paper: "#f3eee2",
+      headband: ["#d9af52", "#471c1b"],
+      endpaper: ["#dfdacf", "#2c2a24"],
+      coverMotif: "strata",
+      baseTexture: "buckram",
+      thickness: 3.48,
+      backdropPalette: ["#ede4da", "#dfc9b7", "#b88a74", "#542a26", "#d9af52"],
+      detailGradientMorning: ["#eee5dd", "#e2d3c6", "#d6c1b2"],
+      accent: "#8c3b36"
+    }
+  }),
+  buildCollectorVolume({
+    slug: "optics",
+    serial: "09",
+    eyebrow: "Optics",
+    title: "Grazing Light",
+    subtitle: "Atmospheric Mist, Horizon Glare, and Ink Wash",
+    author: "Kenji Takahashi",
+    editionYear: "2026",
+    pages: 296,
+    description:
+      "Examine Fresnel reflection, coastal haze, and how sumi-e ink washes encode atmospheric depth in three tonal steps.",
+    longDescription: [
+      "At dawn along a rocky coastline, direct sun vanishes behind salt mist and every wave surface turns into a glancing Fresnel mirror. Grazing Light connects classical atmospheric perspective with physically based scattering.",
+      "Through comparative ink studies and optical diagrams, Kenji Takahashi demonstrates why silhouette contrast and horizon luminance carry more spatial truth than fine surface detail."
+    ],
+    aboutAuthor:
+      "Kenji Takahashi teaches optical rendering and traditional sumi-e printmaking in Kanazawa.",
+    praiseQuote: "A rare bridge between quiet ink aesthetics and rigorous atmospheric scattering equations.",
+    praiseAuthor: "Naomi Kurosawa",
+    praiseRole: "Visual Effects Supervisor",
+    chapterOneTitle: "Glancing Mirrors",
+    chapterOneSub: "Fresnel reflectance across water and matte paper",
+    chapterOneBody: [
+      "Look straight down into clear coastal water and you see the pebbles below; drop your gaze toward the distant horizon and the exact same water reflects nearly one hundred percent of the bright sky."
+    ],
+    chapterTwoTitle: "Three Tones of Mist",
+    chapterTwoSub: "Separating foreground rock from receding headlands",
+    chapterTwoBody: [
+      "Traditional ink masters reserve pure black exclusively for the nearest wet stone, letting each receding headland step monotonically toward paper white—precisely mirroring exponential aerial extinction."
+    ],
+    diagramKind: "surfaces",
+    diagramTitle: "Fig 2.3 — Grazing Fresnel Curve & Aerial Extinction",
+    diagramCaption: "Reflectance steepens sharply beyond 70 degrees while distant cliff contrast converges toward sky radiance.",
+    colophonSummary:
+      "Wrapped in warm handmade ivory paper over board with indigo sumi-e cliffs and gold-leaf sea glints.",
+    theme: {
+      cloth: "#2c3844",
+      ink: "#1a2028",
+      foil: ["#c9ae66", "#ebda9e"],
+      paper: "#f4f0e6",
+      headband: ["#c9ae66", "#232e38"],
+      endpaper: ["#dfdacf", "#2c2a24"],
+      coverMotif: "alpine",
+      baseTexture: "paper",
+      thickness: 2.96,
+      backdropPalette: ["#e9ecee", "#d4dce2", "#a8b8c4", "#374754", "#c9ae66"],
+      detailGradientMorning: ["#eaece8", "#dce2e4", "#cfd8dc"],
+      accent: "#3d5669"
+    }
+  }),
+  buildCollectorVolume({
+    slug: "cartography",
+    serial: "10",
+    eyebrow: "Cartography",
+    title: "Sounding & Tide",
+    subtitle: "Bathymetric Contours, Rhumb Lines, and Sea Charts",
+    author: "Mateo Delgado",
+    editionYear: "2025",
+    pages: 384,
+    description:
+      "How copperplate hydrographers turned lead-line depth soundings and compass bearings into navigable maritime art.",
+    longDescription: [
+      "A great nautical chart leaves out everything decorative so a helmsman can read shoal depth, tidal drift, and safe channel bearings by lantern light.",
+      "Sounding & Tide traces the evolution of bathymetric engraving—from 16th-century portolan rhumb webs to modern multi-beam sonar contours—revealing timeless principles of information hierarchy."
+    ],
+    aboutAuthor:
+      "Mateo Delgado is a maritime historian and cartographic designer based in Lisbon.",
+    praiseQuote: "Makes every modern data visualization designer want to pick up an engraving burin.",
+    praiseAuthor: "Claire Beaumont",
+    praiseRole: "Curator of Maps, Maritime Museum",
+    chapterOneTitle: "Lead Line to Contour",
+    chapterOneSub: "Interpolating hidden seabeds from sparse samples",
+    chapterOneBody: [
+      "Long before acoustic echo-sounders, surveyors dropped tallow-armed lead weights from rowboats, recording depth and bottom sediment every fifty yards and threading smooth isolines across invisible underwater canyons."
+    ],
+    chapterTwoTitle: "The Portolan Web",
+    chapterTwoSub: "Constant-bearing rhumb lines radiating from wind roses",
+    chapterTwoBody: [
+      "Interlocking thirty-two-point compass roses allowed navigators to slide parallel rulers straight from a desired course to the nearest meridian without trigonometry."
+    ],
+    diagramKind: "routing",
+    diagramTitle: "Fig 4.2 — Bathymetric Isoline Density & Rhumb Bearings",
+    diagramCaption: "Contour line weight encodes seabed gradient while gilded rhumb rays establish constant-heading corridors.",
+    colophonSummary:
+      "Printed on antique cream vellum over board with deep navy linework and gilded compass rhumb rays.",
+    theme: {
+      cloth: "#273748",
+      ink: "#172330",
+      foil: ["#c4a04e", "#e8cd82"],
+      paper: "#f3eee0",
+      headband: ["#c4a04e", "#1e2c3b"],
+      endpaper: ["#dfdacf", "#2c2a24"],
+      coverMotif: "alpine",
+      baseTexture: "paper",
+      thickness: 3.55,
+      backdropPalette: ["#edeae0", "#dce0d8", "#b4c2c4", "#2f4354", "#c4a04e"],
+      detailGradientMorning: ["#ece9df", "#e0ded3", "#d3d2c6"],
+      accent: "#324f6b"
+    }
+  }),
+  buildCollectorVolume({
+    slug: "ceramics",
+    serial: "11",
+    eyebrow: "Ceramics",
+    title: "Kiln & Glaze",
+    subtitle: "Wood-Ash Chemistry, Celadon, and Gold Joinery",
+    author: "Yuna Cho",
+    editionYear: "2026",
+    pages: 304,
+    description:
+      "Follow raw stoneware clay through 1,300°C reduction firing, celadon crackle networks, and lacquer-and-gold kintsugi repair.",
+    longDescription: [
+      "Inside a wood-fired climbing kiln, flame path, pine ash, and oxygen starvation collaborate to transform humble iron-bearing clay into translucent jade celadon and deep cobalt pools.",
+      "Kiln & Glaze documents glaze phase diagrams alongside quiet reflections on thermal shock, crazing patterns, and repairing fractured vessels with urushi lacquer dusted in 24-karat gold."
+    ],
+    aboutAuthor:
+      "Yuna Cho is a ceramicist and materials researcher dividing her time between Seoul and Mashiko.",
+    praiseQuote: "Deeply technical glaze chemistry delivered with extraordinary calm and grace.",
+    praiseAuthor: "Taro Watanabe",
+    praiseRole: "Master Potter, Kyoto",
+    chapterOneTitle: "Reduction Atmospheres",
+    chapterOneSub: "Drawing iron oxide from rust brown to pale jade",
+    chapterOneBody: [
+      "Starve a kiln of oxygen at 1,280°C and carbon monoxide pulls single oxygen atoms straight out of ferric iron molecules suspended in the melt, shifting dull ochre glass into luminous blue-green celadon."
+    ],
+    chapterTwoTitle: "Fracture as History",
+    chapterTwoSub: "Honoring thermal tension and gold-dusted seams",
+    chapterTwoBody: [
+      "Differential shrinkage between stoneware body and glassy coat carves delicate crackle webs that catch tea stain over decades—turning age into part of the vessel's deliberate surface."
+    ],
+    diagramKind: "surfaces",
+    diagramTitle: "Fig 3.2 — Kiln Firing Curve & Reduction Window",
+    diagramCaption: "Temperature ramp, body reduction onset at 980°C, soak plateau, and controlled cooling for glaze clarity.",
+    colophonSummary:
+      "Bound in misty celadon handmade paper featuring cobalt stoneware brushwork and gold-leaf kintsugi lines.",
+    theme: {
+      cloth: "#39524c",
+      ink: "#192629",
+      foil: ["#cba64c", "#edd080"],
+      paper: "#f2efe6",
+      headband: ["#cba64c", "#2d423e"],
+      endpaper: ["#dfdacf", "#2c2a24"],
+      coverMotif: "alpine",
+      baseTexture: "paper",
+      thickness: 3.02,
+      backdropPalette: ["#e3ece6", "#cdded4", "#9eb8ac", "#344e47", "#cba64c"],
+      detailGradientMorning: ["#e6eee9", "#d8e4dd", "#c9d9d0"],
+      accent: "#2f5766"
+    }
+  }),
+  buildCollectorVolume({
+    slug: "botany",
+    serial: "12",
+    eyebrow: "Botany",
+    title: "Herbarium Plates",
+    subtitle: "Pressed Flora, Stipple Engraving, and Alpine Seeds",
+    author: "Eleanor Finch",
+    editionYear: "2025",
+    pages: 344,
+    description:
+      "Explore nineteenth-century botanical illustration, stipple copperplates, and the fractal branching geometry of woodland ferns.",
+    longDescription: [
+      "Long before macro photography, scientific botanists depended on copperplate illustrators to synthesize dozens of pressed specimens into a single ideal anatomical plate showing root, frond, seed pod, and cross-section simultaneously.",
+      "Herbarium Plates studies the visual grammar of botanical clarity: fine stipple shading, restrained ochre-and-sage washes, and recursive venation patterns."
+    ],
+    aboutAuthor:
+      "Eleanor Finch is a botanical archivist and scientific illustrator working with alpine herbaria in Edinburgh.",
+    praiseQuote: "An exquisite celebration of patient observation and classical engraving craft.",
+    praiseAuthor: "Dr. Alistair Reid",
+    praiseRole: "Keeper of Botany, Royal Gardens",
+    chapterOneTitle: "The Ideal Specimen",
+    chapterOneSub: "Synthesizing field sketches into enduring plates",
+    chapterOneBody: [
+      "A single photograph records one bruised leaf in passing afternoon light; an engraved herbarium plate distills the invariant morphology of a species across an entire growing season."
+    ],
+    chapterTwoTitle: "Frond & Venation",
+    chapterTwoSub: "Self-similar branching under wind and shade",
+    chapterTwoBody: [
+      "Woodland ferns maximize light capture beneath dense canopy cover by tiling pinnae at golden-angle offsets that minimize self-shading while shedding rainwater cleanly."
+    ],
+    diagramKind: "geometry",
+    diagramTitle: "Fig 2.2 — Recursive Fern Pinna & Vascular Branching",
+    diagramCaption: "Angle and length decay ratios measured across twelve temperate fern genera.",
+    colophonSummary:
+      "Cased in hunter-pine buckram stamped with antique gold-leaf botanical stipple engravings.",
+    theme: {
+      cloth: "#244034",
+      ink: "#f2ebd8",
+      foil: ["#cfb775", "#efe0a8"],
+      paper: "#f3eee2",
+      headband: ["#cfb775", "#1c3329"],
+      endpaper: ["#dfdacf", "#2c2a24"],
+      coverMotif: "marbled",
+      baseTexture: "buckram",
+      thickness: 3.34,
+      backdropPalette: ["#e0e7df", "#c5d3c4", "#91aa92", "#263d30", "#cfb775"],
+      detailGradientMorning: ["#e5eae3", "#d6e0d4", "#c7d4c5"],
+      accent: "#35614d"
+    }
+  }),
+  buildCollectorVolume({
+    slug: "archives",
+    serial: "13",
+    eyebrow: "Archives",
+    title: "Paper Permanence",
+    subtitle: "Cotton Rag, Combed Marbling, and Century-Scale Binding",
+    author: "Miriam Haddad",
+    editionYear: "2026",
+    pages: 328,
+    description:
+      "Why fifteenth-century rag books survive crisp and bright while wood-pulp paper crumbles—and how to build lasting editions.",
+    longDescription: [
+      "Walk into a rare-book vault and touch a 1490 Venetian folio: its unbleached linen-rag leaves flex supple and bright, whereas a paperback from 1975 has already yellowed brittle at the edges.",
+      "Paper Permanence demystifies cellulose chain length, alkaline sizing, combed marbled endpapers, and Smyth-sewn signatures engineered to open flat thousands of times without cracking."
+    ],
+    aboutAuthor:
+      "Miriam Haddad is chief bookbinder and paper conservator at a private preservation workshop in Venice.",
+    praiseQuote: "Required reading for anyone designing physical books—or digital archives meant to outlive a decade.",
+    praiseAuthor: "Paolo Conti",
+    praiseRole: "Archivist, Marciana Library",
+    chapterOneTitle: "Long-Fiber Cellulose",
+    chapterOneSub: "Linen rag versus acidic wood lignin",
+    chapterOneBody: [
+      "Pure cotton and linen fibers consist of long, flexible cellulose chains free of the photosensitive lignin that breaks down into sulfuric acid inside cheap newsprint."
+    ],
+    chapterTwoTitle: "The Combed Vat",
+    chapterTwoSub: "Floating ox-gall pigments over carrageenan size",
+    chapterTwoBody: [
+      "Droplets of mineral pigment spread cleanly atop a viscous seaweed bath; drawing brass combs in measured passes creates non-repeating marbled endpapers that bind board and textblock together."
+    ],
+    diagramKind: "integration",
+    diagramTitle: "Fig 5.1 — Smyth-Sewn Signature & Hollow-Back Spine Mechanics",
+    diagramCaption: "How kettle stitches, linen tapes, and a floating spine tube let heavy volumes open flat without strain.",
+    colophonSummary:
+      "Bound in deep plum-aubergine cloth with combed Venetian rose-copper and champagne-gold marbled wrap.",
+    theme: {
+      cloth: "#46233a",
+      ink: "#f7ecde",
+      foil: ["#ddb67c", "#f7deb0"],
+      paper: "#f3eee2",
+      headband: ["#ddb67c", "#35192c"],
+      endpaper: ["#dfdacf", "#2c2a24"],
+      coverMotif: "marbled",
+      baseTexture: "buckram",
+      thickness: 3.24,
+      backdropPalette: ["#ebe2e6", "#d8c6d0", "#ad8fa2", "#422236", "#ddb67c"],
+      detailGradientMorning: ["#ece5e8", "#dfd4da", "#d3c4cc"],
+      accent: "#7a3b64"
+    }
+  }),
+  buildCollectorVolume({
+    slug: "mechanics",
+    serial: "14",
+    eyebrow: "Horology",
+    title: "Clockwork & Escapement",
+    subtitle: "Isochronism, Balance Springs, and Precision Gear Trains",
+    author: "Henrietta Novak",
+    editionYear: "2026",
+    pages: 356,
+    description:
+      "Dissect Swiss lever escapements, Breguet overcoils, and low-friction jewel bearings that divide time into exact impulses.",
+    longDescription: [
+      "A mechanical watch solves an extraordinary control-systems puzzle inside thirty millimeters of brass and steel: metering a decaying mainspring into 28,800 identical beats per hour despite temperature swings and gravity.",
+      "Clockwork & Escapement pairs clean technical geometry with historical chronometer trials, illuminating how tolerance, lubrication, and harmonic resonance produce effortless accuracy."
+    ],
+    aboutAuthor:
+      "Henrietta Novak is a master horologist and mechanical engineer trained in Glashütte and Geneva.",
+    praiseQuote: "Precision engineering rendered with the clarity and beauty of an exhibition plate.",
+    praiseAuthor: "Martin Keller",
+    praiseRole: "Curator of Horology, Zurich",
+    chapterOneTitle: "The Impulse Cycle",
+    chapterOneSub: "Locking, lift, and drop across pallet jewels",
+    chapterOneBody: [
+      "Every half-swing of the balance wheel unlocks the escape wheel for a few thousandths of a second, receiving a brief metered impulse before swinging completely free of gear-train friction."
+    ],
+    chapterTwoTitle: "Thermal Compensation",
+    chapterTwoSub: "Bimetallic rims and concentric hairspring breathing",
+    chapterTwoBody: [
+      "As ambient temperature rises, steel loses elasticity and expands; classic marine chronometers countered both effects simultaneously with split brass-and-steel balance rims that curled inward as they warmed."
+    ],
+    diagramKind: "interaction",
+    diagramTitle: "Fig 3.4 — Escapement Wheel Torque & Balance Phase Portrait",
+    diagramCaption: "Impulse angle, safety clearance, and isochronous amplitude stability across mainspring wind states.",
+    colophonSummary:
+      "Collector cloth edition in obsidian-slate buckram with precision brass-gold metallic foil escapement stamping.",
+    theme: {
+      cloth: "#252930",
+      ink: "#f2ece0",
+      foil: ["#d4b362", "#f4dc96"],
+      paper: "#f3eee2",
+      headband: ["#d4b362", "#1b1e24"],
+      endpaper: ["#dfdacf", "#2c2a24"],
+      coverMotif: "horology",
+      baseTexture: "buckram",
+      thickness: 3.42,
+      backdropPalette: ["#e3e5e8", "#cad0d8", "#949eaa", "#282e38", "#d4b362"],
+      detailGradientMorning: ["#e6e7ea", "#d8dbe0", "#cbd0d6"],
+      accent: "#9c7e35"
+    }
+  }),
+  buildCollectorVolume({
+    slug: "structures",
+    serial: "15",
+    eyebrow: "Structures",
+    title: "Vault & Truss",
+    subtitle: "Catenary Curves, Tension Cables, and Honest Load Paths",
+    author: "Lukas Weber",
+    editionYear: "2026",
+    pages: 372,
+    description:
+      "Discover how inverted hanging chains, pin-jointed steel trusses, and masonry vaults carry vast spans with minimal mass.",
+    longDescription: [
+      "Hang a flexible steel chain between two pins and gravity solves an exact differential equation in pure tension. Invert that catenary curve in stone and every block sits in pure compression with zero bending stress.",
+      "Vault & Truss traces structural honesty from Gothic ribs to suspension footbridges, pairing minimal force polygons with clear structural intuition."
+    ],
+    aboutAuthor:
+      "Lukas Weber is a structural engineer and professor of shell and bridge architecture in Zurich.",
+    praiseQuote: "Makes statics and graphic force diagrams feel as exhilarating as music theory.",
+    praiseAuthor: "Sofia Rossi",
+    praiseRole: "Founding Partner, Rossi Structural",
+    chapterOneTitle: "As Hangs the Chain",
+    chapterOneSub: "Hooke's inversion principle in masonry arches",
+    chapterOneBody: [
+      "Robert Hooke hid the secret of the ideal arch inside a Latin anagram in 1675: 'As hangs the flexible chain, so but inverted will stand the rigid arch.' Every thin shell since has been a conversation with that sentence."
+    ],
+    chapterTwoTitle: "Graphic Statics",
+    chapterTwoSub: "Reading tension and compression directly from geometry",
+    chapterTwoBody: [
+      "Before finite-element solvers, bridge designers drew reciprocal force polygons where every line's length directly gave the exact axial load in its matching truss bar."
+    ],
+    diagramKind: "geometry",
+    diagramTitle: "Fig 4.1 — Catenary Thrust Line & Reciprocal Force Polygon",
+    diagramCaption: "Graphic statics diagram proving every stone voussoir remains comfortably inside the middle-third compression kernel.",
+    colophonSummary:
+      "Collector cloth edition in moss-olive woven buckram with ultra-fine metallic gold-foil catenary and Brownian path engraving.",
+    theme: {
+      cloth: "#464c3b",
+      ink: "#f2ece0",
+      foil: ["#d6ba6e", "#f2dfa0"],
+      paper: "#f3eee2",
+      headband: ["#d6ba6e", "#34392c"],
+      endpaper: ["#dfdacf", "#2c2a24"],
+      coverMotif: "catenary",
+      baseTexture: "buckram",
+      thickness: 3.46,
+      backdropPalette: ["#e7e6dc", "#d5d3c2", "#aba990", "#424838", "#d6ba6e"],
+      detailGradientMorning: ["#eae9e1", "#dedcd0", "#d1cfc0"],
+      accent: "#6b7355"
+    }
+  })
+];
+
+export const demoVolumes: readonly VolumeDefinition[] = [
+  ...rawDemoVolumes,
+  ...extraCollectorVolumes
+].map((volume) => ({
   ...volume,
   spreads: withArchivalOpening(volume.spreads)
 }));

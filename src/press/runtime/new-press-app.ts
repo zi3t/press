@@ -132,14 +132,31 @@ export const mountNewPressApp = (): void => {
   const backdropCache = new Map<string, string>();
   const colophonPlateCache = new Map<string, readonly string[]>();
 
-  const FINE_ART_BACKDROP_SLUGS = new Set(["surfaces", "geometry", "interaction"]);
+  const VOLUME_BACKDROP_MAP: Record<string, string> = {
+    surfaces: "backdrop-surfaces.jpg",
+    geometry: "backdrop-geometry.jpg",
+    interaction: "backdrop-interaction.jpg",
+    routing: "backdrop-terracotta.jpg",
+    integration: "backdrop-interaction.jpg",
+    typography: "backdrop-terracotta.jpg",
+    acoustics: "backdrop-botanical.jpg",
+    materials: "backdrop-geometry.jpg",
+    optics: "backdrop-surfaces.jpg",
+    cartography: "backdrop-surfaces.jpg",
+    ceramics: "backdrop-botanical.jpg",
+    botany: "backdrop-botanical.jpg",
+    archives: "backdrop-interaction.jpg",
+    mechanics: "backdrop-geometry.jpg",
+    structures: "backdrop-terracotta.jpg"
+  };
 
   const getBackdrop = (vol: VolumeDefinition): string => {
     let url = backdropCache.get(vol.slug);
     if (!url) {
-      if (FINE_ART_BACKDROP_SLUGS.has(vol.slug)) {
+      const file = VOLUME_BACKDROP_MAP[vol.slug];
+      if (file) {
         const cleanBase = basePath.endsWith("/") ? basePath : `${basePath}/`;
-        url = `${cleanBase}press-art/backdrop-${vol.slug}.jpg`;
+        url = `${cleanBase}press-art/${file}`;
       } else {
         url = generateBackdropDataUrl(vol);
       }

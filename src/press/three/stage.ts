@@ -144,7 +144,7 @@ export class PressThreeStage {
   private mouseLightStrength = 0;
   private readonly shadowPlane: THREE.Mesh;
   private readonly shadowMat: THREE.ShadowMaterial;
-  private shadowFrustumOpen = false;
+  private shadowFrustumMode = 0;
   private tanHalfFov = Math.tan((CAMERA_FOV_CLOSED * 0.5 * Math.PI) / 180);
 
   private readonly cRect: CachedRect = { left: 0, top: 0, width: 1, height: 1 };
@@ -227,12 +227,20 @@ export class PressThreeStage {
     vel: number;
     lastTime: number;
   } | null = null;
-  private userRotX = 0;
-  private userRotY = 0;
-  private velX = 0;
-  private velY = 0;
-  private prevVelY = 0;
-  private dragInstantVelY = 0;
+  private readonly identityQuat = new THREE.Quaternion();
+  private readonly userQuat = new THREE.Quaternion();
+  private readonly autoReturnStartQuat = new THREE.Quaternion();
+  private readonly tmpAxis = new THREE.Vector3();
+  private readonly tmpDeltaQuat = new THREE.Quaternion();
+  private readonly tmpBaseEuler = new THREE.Euler(0, 0, 0, "ZYX");
+  private readonly tmpBaseQuat = new THREE.Quaternion();
+  private readonly tmpBlendedUserQuat = new THREE.Quaternion();
+  private angVelX = 0;
+  private angVelY = 0;
+  private dragLastMoveTime = 0;
+  private autoReturnIdleSec = 0;
+  private autoReturnActive = false;
+  private autoReturnProgress = 0;
 
   // Optical Magnifier Loupe
   private magnifierEnabled = false;
@@ -487,7 +495,8 @@ export class PressThreeStage {
       hit === this.activeIndex &&
       this.targetOpen < 0.5 &&
       !this.dragActive &&
-      !this.magnifierEnabled;
+      !this.magnifierEnabled &&
+      Math.hypot(this.angVelX, this.angVelY) < 0.8;
     if (hoveringActive !== this.lastHoverActive) {
       this.lastHoverActive = hoveringActive;
       this.callbacks.onHoverActiveChange?.(hoveringActive);
@@ -542,8 +551,12 @@ export class PressThreeStage {
       this.dragStartY = e.clientY;
       this.dragLastX = e.clientX;
       this.dragLastY = e.clientY;
-      this.velX = 0;
-      this.velY = 0;
+      this.dragLastMoveTime = performance.now();
+      this.angVelX = 0;
+      this.angVelY = 0;
+      this.autoReturnIdleSec = 0;
+      this.autoReturnActive = false;
+      this.autoReturnProgress = 0;
       this.pageDrag = null;
       el.setPointerCapture(e.pointerId);
 
@@ -617,14 +630,35 @@ export class PressThreeStage {
         this.dragMoved &&
         (this.dragDownBookIndex === this.activeIndex || this.dragDownBookIndex === -1)
       ) {
+        const now = performance.now();
+        const moveDt = Math.max(0.008, Math.min(0.06, (now - this.dragLastMoveTime) / 1000));
         const dx = e.clientX - this.dragLastX;
         const dy = e.clientY - this.dragLastY;
-        const rate = 0.0075;
-        this.userRotY += dx * rate;
-        this.userRotX = clamp(this.userRotX + dy * rate, -1.05, 1.05);
-        this.velY = dx * rate * 24;
-        this.velX = dy * rate * 16;
-        this.dragInstantVelY = dx * rate * 36;
+        const dragRate = 0.0095;
+        const dAngleX = dy * dragRate;
+        const dAngleY = dx * dragRate;
+        const mag = Math.hypot(dAngleX, dAngleY);
+        if (mag > 1e-6) {
+          // True unconstrained 360-deg screen-space quaternion trackball rotation
+          this.tmpAxis.set(dAngleX / mag, dAngleY / mag, 0);
+          this.tmpDeltaQuat.setFromAxisAngle(this.tmpAxis, mag);
+          this.userQuat.premultiply(this.tmpDeltaQuat).normalize();
+
+          const instWx = dAngleX / moveDt;
+          const instWy = dAngleY / moveDt;
+          this.angVelX = this.angVelX * 0.35 + instWx * 0.65;
+          this.angVelY = this.angVelY * 0.35 + instWy * 0.65;
+          const speed = Math.hypot(this.angVelX, this.angVelY);
+          const maxSpinSpeed = 34;
+          if (speed > maxSpinSpeed) {
+            const s = maxSpinSpeed / speed;
+            this.angVelX *= s;
+            this.angVelY *= s;
+          }
+        }
+        this.dragLastMoveTime = now;
+        this.autoReturnIdleSec = 0;
+        this.autoReturnActive = false;
       }
 
       this.dragLastX = e.clientX;
@@ -638,6 +672,10 @@ export class PressThreeStage {
       this.pageDrag = null;
       this.dragActive = false;
       this.dragDownBookIndex = -1;
+      if (performance.now() - this.dragLastMoveTime > 75 || isCancel) {
+        this.angVelX = 0;
+        this.angVelY = 0;
+      }
       if (el.hasPointerCapture(e.pointerId)) {
         el.releasePointerCapture(e.pointerId);
       }
@@ -689,10 +727,12 @@ export class PressThreeStage {
 
     el.addEventListener("dblclick", () => {
       if (this.targetOpen < 0.5) {
-        this.userRotX = 0;
-        this.userRotY = 0;
-        this.velX = 0;
-        this.velY = 0;
+        this.angVelX = 0;
+        this.angVelY = 0;
+        this.autoReturnIdleSec = 0;
+        this.autoReturnStartQuat.copy(this.userQuat);
+        this.autoReturnProgress = 0.25;
+        this.autoReturnActive = true;
       }
     });
   }
@@ -733,15 +773,21 @@ export class PressThreeStage {
     );
   }
 
+  private resetUserOrientation(): void {
+    this.userQuat.copy(this.identityQuat);
+    this.angVelX = 0;
+    this.angVelY = 0;
+    this.autoReturnIdleSec = 0;
+    this.autoReturnActive = false;
+    this.autoReturnProgress = 0;
+  }
+
   setShelfMode(mode: PressShelfMode): void {
     if (this.shelfMode === mode) return;
     this.shelfMode = mode;
     this.layoutDirty = true;
     this.layoutTransitionUntil = performance.now() + 560;
-    this.userRotX = 0;
-    this.userRotY = 0;
-    this.velX = 0;
-    this.velY = 0;
+    this.resetUserOrientation();
     if (mode === "catalogue") {
       const count = this.slots.length;
       for (const slot of this.slots) {
@@ -796,18 +842,15 @@ export class PressThreeStage {
     if (clamped === this.activeIndex) return;
     this.activeIndex = clamped;
 
-    this.userRotX = 0;
-    this.userRotY = 0;
-    this.velX = 0;
-    this.velY = 0;
+    this.resetUserOrientation();
 
     if (this.shelfMode === "catalogue") {
       for (const slot of this.slots) {
         const nextOff = cyclicOffset(slot.index, this.activeIndex, count);
-        if (Math.abs(nextOff - slot.lastOffset) > 2) {
+        if (Math.abs(nextOff - slot.lastOffset) > 4) {
           const sign = Math.sign(nextOff);
-          slot.posX = sign * 28;
-          slot.posZ = -3.2;
+          slot.posX = sign * 44;
+          slot.posZ = -2.4;
           slot.rotY = Math.PI * 0.5;
         }
         slot.lastOffset = nextOff;
@@ -832,8 +875,10 @@ export class PressThreeStage {
         activeSlot.book.applySpreadTextures(targetSpread);
       }
       activeSlot.book.prewarmSpreads(this.renderer, targetSpread);
-      this.velX = 0;
-      this.velY = 0;
+      this.angVelX = 0;
+      this.angVelY = 0;
+      this.autoReturnIdleSec = 0;
+      this.autoReturnActive = false;
       if (this.lastHoverActive) {
         this.lastHoverActive = false;
         this.callbacks.onHoverActiveChange?.(false);
@@ -1015,18 +1060,71 @@ export class PressThreeStage {
       this.callbacks.onHoverActiveChange?.(false);
     }
 
-    // 2. Orbital drag inertia
+    // 2. Unconstrained 360-deg trackball throw-spin (~2.5-3 turns on brisk flick) + delayed auto-return
     if (this.targetOpen >= 0.5) {
-      this.userRotX = damp(this.userRotX, 0, 9, dt);
-      this.userRotY = damp(this.userRotY, 0, 9, dt);
-    } else if (!this.dragActive) {
-      this.userRotY += this.velY * dt;
-      this.userRotX = clamp(this.userRotX + this.velX * dt, -1.05, 1.05);
-      const friction = Math.exp(-5.5 * dt);
-      this.velX *= friction;
-      this.velY *= friction;
-      if (Math.abs(this.velX) < 0.004) this.velX = 0;
-      if (Math.abs(this.velY) < 0.004) this.velY = 0;
+      this.angVelX = 0;
+      this.angVelY = 0;
+      this.autoReturnIdleSec = 0;
+      this.autoReturnActive = false;
+      this.userQuat.slerp(this.identityQuat, 1 - Math.exp(-9 * dt));
+    } else if (this.dragActive) {
+      if (now - this.dragLastMoveTime > 80) {
+        const holdDecay = Math.exp(-16 * dt);
+        this.angVelX *= holdDecay;
+        this.angVelY *= holdDecay;
+      }
+      this.autoReturnIdleSec = 0;
+      this.autoReturnActive = false;
+    } else {
+      const angSpeed = Math.hypot(this.angVelX, this.angVelY);
+      if (angSpeed > 0.04) {
+        this.autoReturnIdleSec = 0;
+        this.autoReturnActive = false;
+        this.tmpAxis.set(this.angVelX / angSpeed, this.angVelY / angSpeed, 0);
+        this.tmpDeltaQuat.setFromAxisAngle(this.tmpAxis, angSpeed * dt);
+        this.userQuat.premultiply(this.tmpDeltaQuat).normalize();
+        // Silky low-friction damping: ~26 rad/s throw coasts for ~2.9 full turns!
+        const friction = Math.exp(-1.45 * dt);
+        this.angVelX *= friction;
+        this.angVelY *= friction;
+        if (Math.hypot(this.angVelX, this.angVelY) < 0.04) {
+          this.angVelX = 0;
+          this.angVelY = 0;
+          if (this.pointerInside) this.hoverDirty = true;
+        }
+      } else {
+        this.angVelX = 0;
+        this.angVelY = 0;
+        const poseAngle = 2 * Math.acos(clamp(Math.abs(this.userQuat.w), 0, 1));
+        if (poseAngle > 0.02) {
+          if (this.magnifierEnabled) {
+            this.autoReturnIdleSec = 0;
+            this.autoReturnActive = false;
+          } else if (!this.autoReturnActive) {
+            this.autoReturnIdleSec += dt;
+            if (this.autoReturnIdleSec >= 2.6) {
+              this.autoReturnActive = true;
+              this.autoReturnProgress = 0;
+              this.autoReturnStartQuat.copy(this.userQuat);
+            }
+          }
+          if (this.autoReturnActive) {
+            const retDuration = this.reducedMotion ? 0.45 : 1.15;
+            this.autoReturnProgress = Math.min(1, this.autoReturnProgress + dt / retDuration);
+            const ease = smootherstep(0, 1, this.autoReturnProgress);
+            this.userQuat.slerpQuaternions(this.autoReturnStartQuat, this.identityQuat, ease);
+            if (this.autoReturnProgress >= 1) {
+              this.userQuat.copy(this.identityQuat);
+              this.autoReturnActive = false;
+              this.autoReturnIdleSec = 0;
+            }
+          }
+        } else {
+          this.userQuat.copy(this.identityQuat);
+          this.autoReturnActive = false;
+          this.autoReturnIdleSec = 0;
+        }
+      }
     }
 
     // 3. Smooth pointer coordinates
@@ -1119,17 +1217,23 @@ export class PressThreeStage {
       36 + 4 * open
     );
 
-    // Tighten shadow frustum dynamically for open-book turning-leaf resolution
-    const wantOpenFrustum = open >= 0.5;
-    if (wantOpenFrustum !== this.shadowFrustumOpen) {
-      this.shadowFrustumOpen = wantOpenFrustum;
+    // Tighten shadow frustum dynamically for open-book turning-leaf vs wide 15-book catalogue shelf
+    const wantShadowMode = open >= 0.5 ? 2 : this.catalogueBlend > 0.35 ? 1 : 0;
+    if (wantShadowMode !== this.shadowFrustumMode) {
+      this.shadowFrustumMode = wantShadowMode;
       const sc = this.keyLight.shadow.camera;
-      if (wantOpenFrustum) {
+      if (wantShadowMode === 2) {
         sc.left = -19;
         sc.right = 19;
         sc.top = 15;
         sc.bottom = -15;
         sc.far = 95;
+      } else if (wantShadowMode === 1) {
+        sc.left = -42;
+        sc.right = 42;
+        sc.top = 18;
+        sc.bottom = -18;
+        sc.far = 115;
       } else {
         sc.left = -26;
         sc.right = 26;
@@ -1203,9 +1307,12 @@ export class PressThreeStage {
     const isCatalogueMorph =
       inScrollStage && this.smoothScrollP > morphStart + 0.001 && this.smoothScrollP < FEATURED_VOLUME_COUNT - 0.015;
 
+    const liveSpinSpeed = Math.hypot(this.angVelX, this.angVelY);
+
     for (const slot of this.slots) {
       const offset = cyclicOffset(slot.index, this.activeIndex, count);
       const isActive = slot.index === this.activeIndex;
+      let activeUserInfluence = isActive ? 1 : 0;
 
       if (isFeaturedScroll) {
         if (slot.index < FEATURED_VOLUME_COUNT) {
@@ -1222,7 +1329,7 @@ export class PressThreeStage {
           const visible = absD < 0.88;
 
           const pScale = this.reducedMotion ? 0 : Math.max(0, 1 - absD * 2.4);
-          const userInfluence = isActive ? Math.max(0, 1 - absD * 3.0) : 0;
+          activeUserInfluence = isActive ? Math.max(0, 1 - absD * 3.0) : 0;
 
           let x = 0;
           let y = 0;
@@ -1258,14 +1365,10 @@ export class PressThreeStage {
           slot.posX = x;
           slot.posY = y + (isActive ? idleFloat : 0);
           slot.posZ = z;
-          slot.rotX = rx + this.userRotX * userInfluence + this.smoothPy * 0.065 * pScale;
-          slot.rotY =
-            ry +
-            this.userRotY * userInfluence +
-            this.smoothPx * 0.11 * pScale -
-            (isActive ? this.hoverPeekBlend * 0.42 : 0);
+          slot.rotX = rx + this.smoothPy * 0.065 * pScale;
+          slot.rotY = ry + this.smoothPx * 0.11 * pScale;
           slot.rotZ = rz;
-          slot.scale = 1;
+          slot.scale = 1 + (isActive ? this.hoverPeekBlend * 0.042 : 0);
           slot.book.root.visible = visible;
           slot.book.setCastShadow(absD < 0.56);
         } else {
@@ -1273,6 +1376,7 @@ export class PressThreeStage {
           slot.book.setCastShadow(false);
         }
       } else if (isCatalogueMorph) {
+        activeUserInfluence = 0;
         // Exact 3-phase morph from last Featured book into [ FULL CATALOGUE ]:
         //  Phase 1 (u: 0.00 -> 0.28): center book straightens & rotates 90 deg spine-out
         //  Phase 2 (u: 0.20 -> 0.72): ALL flanking books rise cleanly from BELOW in a center-first arched V-stagger
@@ -1280,7 +1384,7 @@ export class PressThreeStage {
         const u = morphU;
         const turnSpine = smoothstep(0.0, 0.28, u);
         const part = smoothstep(0.68, 1.0, u);
-        const spinePitch = 4.35;
+        const spinePitch = 3.95;
 
         if (isActive) {
           const ry =
@@ -1298,21 +1402,22 @@ export class PressThreeStage {
         } else {
           const sign = Math.sign(offset);
           const rank = Math.abs(offset);
-          const riseStart = 0.18 + (rank - 1) * 0.10;
-          const riseEnd = 0.62 + (rank - 1) * 0.10;
+          const staggerRank = Math.min(rank - 1, 5);
+          const riseStart = 0.14 + staggerRank * 0.065;
+          const riseEnd = 0.56 + staggerRank * 0.065;
           const rise = smoothstep(riseStart, riseEnd, u);
 
           const tightX = sign * rank * spinePitch;
-          const openX = sign * (11.45 + (rank - 1) * spinePitch);
+          const openX = sign * (10.95 + (rank - 1) * spinePitch);
           slot.posX = tightX + (openX - tightX) * part;
           slot.posY = -(1 - rise) * worldStrideY * 1.15;
-          slot.posZ = (-0.6 - (rank - 1) * 0.35) * (1 - part) + (-1.8 - (rank - 1) * 0.7) * part;
+          slot.posZ = (-0.6 - staggerRank * 0.18) * (1 - part) + (-1.25 - staggerRank * 0.2) * part;
           slot.rotX = 0;
           slot.rotY = Math.PI * 0.5;
           slot.rotZ = 0;
-          slot.scale = 0.99 - (rank - 1) * 0.01;
-          slot.book.root.visible = rise > 0.005;
-          slot.book.setCastShadow(rise > 0.2);
+          slot.scale = 1;
+          slot.book.root.visible = rise > 0.005 && rank <= 7;
+          slot.book.setCastShadow(rise > 0.2 && rank <= 7);
         }
       } else {
         // Settled Full Catalogue bookshelf, Open Book spread, or Split Details
@@ -1325,38 +1430,46 @@ export class PressThreeStage {
         slot.rotY = damp(slot.rotY, tgt.ry, speed, dt);
         slot.rotZ = damp(slot.rotZ, tgt.rz, speed, dt);
         slot.scale = damp(slot.scale, tgt.scale, speed, dt);
-        slot.book.root.visible = tgt.visible || (this.catalogueBlend > 0.04 && Math.abs(slot.posX) < 34);
+        slot.book.root.visible = tgt.visible || (this.catalogueBlend > 0.04 && Math.abs(slot.posX) < 46);
         slot.book.setCastShadow(slot.book.root.visible);
       }
 
       slot.book.root.position.set(slot.posX, slot.posY, slot.posZ);
-      slot.book.root.rotation.set(slot.rotX, slot.rotY, slot.rotZ);
+      this.tmpBaseEuler.set(slot.rotX, slot.rotY, slot.rotZ, "ZYX");
+      this.tmpBaseQuat.setFromEuler(this.tmpBaseEuler);
+      if (isActive && activeUserInfluence > 0.0005) {
+        if (activeUserInfluence >= 0.9995) {
+          slot.book.root.quaternion.copy(this.userQuat).multiply(this.tmpBaseQuat);
+        } else {
+          this.tmpBlendedUserQuat.slerpQuaternions(
+            this.identityQuat,
+            this.userQuat,
+            activeUserInfluence
+          );
+          slot.book.root.quaternion.copy(this.tmpBlendedUserQuat).multiply(this.tmpBaseQuat);
+        }
+      } else {
+        slot.book.root.quaternion.copy(this.tmpBaseQuat);
+      }
       slot.book.root.scale.setScalar(slot.scale);
 
       if (isActive) {
         slot.book.setOpenProgress(this.currentOpen);
         slot.book.setHoverCornerPeek(0, 0, 0.78);
         slot.book.advancePageTurn(dt);
-        const liveVelY = this.dragActive ? this.dragInstantVelY : this.velY;
-        const accelY = (liveVelY - this.prevVelY) / dt;
-        this.prevVelY = liveVelY;
-        this.dragInstantVelY *= Math.exp(-14 * dt);
-        // Gently breathe the hinged covers & paper halves during brisk scroll without fluttering open
-        const scrollFlutter = Math.abs(scrollVel) * 0.26;
-        // Hovering the settled active closed book gently cracks the front cover ajar!
+        // Hovering opens only the front cover (~24 deg); fast thrown spins gently flex it wider!
         slot.book.stepFlexPhysics(
           dt,
-          liveVelY + (scrollVel >= 0 ? scrollFlutter : -scrollFlutter),
-          accelY,
+          this.dragActive ? 0 : liveSpinSpeed,
+          0,
           this.dragActive && this.dragMoved && this.targetOpen < 0.5,
-          hoveringActiveNow
+          hoveringActiveNow && liveSpinSpeed < 0.8
         );
       } else {
         if (slot.book.getOpenProgress() > 0) {
           slot.book.setOpenProgress(0);
         }
-        const scrollFlutter = isFeaturedScroll ? Math.abs(scrollVel) * 0.24 : 0;
-        slot.book.stepFlexPhysics(dt, scrollFlutter, 0, false, false);
+        slot.book.stepFlexPhysics(dt, 0, 0, false, false);
       }
 
       if (slot.book.root.visible) {
@@ -1427,15 +1540,10 @@ export class PressThreeStage {
       out.x = openPanX;
       out.y = open * 1.2;
       out.z = cat * 2.4 * (1 - open) + Math.abs(this.smoothPx) * 0.9 * openParallax;
-      out.rx = baseRotX + this.userRotX + this.smoothPy * 0.065 * pScale + openTiltX;
-      out.ry =
-        baseRotY +
-        this.userRotY +
-        this.smoothPx * 0.11 * pScale +
-        openTiltY -
-        this.hoverPeekBlend * (0.44 - cat * 0.18) * (1 - open);
+      out.rx = baseRotX + this.smoothPy * 0.065 * pScale + openTiltX;
+      out.ry = baseRotY + this.smoothPx * 0.11 * pScale + openTiltY;
       out.rz = baseRotZ;
-      out.scale = 1;
+      out.scale = 1 + this.hoverPeekBlend * 0.042 * (1 - open);
       out.visible = true;
       return out;
     }
@@ -1443,18 +1551,18 @@ export class PressThreeStage {
     if (inCatalogueRow) {
       const sign = Math.sign(offset);
       const rank = Math.abs(offset);
-      const baseGap = 11.45;
-      const spinePitch = 4.35;
+      const baseGap = 10.95;
+      const spinePitch = 3.95;
       const hoverPull = this.hoveredIndex === index ? 0.85 : 0;
 
       out.x = sign * (baseGap + (rank - 1) * spinePitch);
       out.y = 0;
-      out.z = -1.8 - (rank - 1) * 0.7 + hoverPull;
+      out.z = -1.25 - Math.min(rank - 1, 5) * 0.2 + hoverPull;
       out.rx = 0;
       out.ry = Math.PI * 0.5;
       out.rz = 0;
-      out.scale = 0.99 - (rank - 1) * 0.01;
-      out.visible = true;
+      out.scale = 1;
+      out.visible = rank <= 7;
       return out;
     }
 
