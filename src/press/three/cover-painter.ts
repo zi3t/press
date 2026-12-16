@@ -1046,23 +1046,23 @@ const paintBoardPastedownTexture = (
   const W = 1408;
   const H = 2048;
   const [canvas, ctx] = makeCanvas(W, H);
-  paintEngravedEndpaper(ctx, W, H, 68, 90, "#dfdacf", "#2c2a24");
+  paintEngravedEndpaper(ctx, W, H, 68, 90, "#dedcd6", "#343532");
 
-  // Deep realistic French-hinge binding-crease shadow right along the inner spine edge
-  const creaseSpan = 142;
+  // Subtle realistic French-hinge binding-crease shadow right along the inner spine edge
+  const creaseSpan = 132;
   const creaseGrad =
     side === "left"
       ? ctx.createLinearGradient(W - creaseSpan, 0, W, 0)
       : ctx.createLinearGradient(0, 0, creaseSpan, 0);
   if (side === "left") {
     creaseGrad.addColorStop(0, "rgba(0, 0, 0, 0)");
-    creaseGrad.addColorStop(0.5, "rgba(26, 22, 16, 0.14)");
-    creaseGrad.addColorStop(0.84, "rgba(18, 15, 11, 0.34)");
-    creaseGrad.addColorStop(1, "rgba(10, 8, 6, 0.56)");
+    creaseGrad.addColorStop(0.5, "rgba(26, 24, 22, 0.10)");
+    creaseGrad.addColorStop(0.84, "rgba(18, 17, 15, 0.24)");
+    creaseGrad.addColorStop(1, "rgba(10, 9, 8, 0.42)");
   } else {
-    creaseGrad.addColorStop(0, "rgba(10, 8, 6, 0.56)");
-    creaseGrad.addColorStop(0.16, "rgba(18, 15, 11, 0.34)");
-    creaseGrad.addColorStop(0.5, "rgba(26, 22, 16, 0.14)");
+    creaseGrad.addColorStop(0, "rgba(10, 9, 8, 0.42)");
+    creaseGrad.addColorStop(0.16, "rgba(18, 17, 15, 0.24)");
+    creaseGrad.addColorStop(0.5, "rgba(26, 24, 22, 0.10)");
     creaseGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
   }
   ctx.fillStyle = creaseGrad;
@@ -1200,7 +1200,7 @@ const getSharedPaperTextures = (maxAnisotropy: number): SharedPaperTextures => {
 
   // Dense archival engraved endpaper (64x64 exact divisor of 1024 -> zero wrap seam!)
   const [endC, endCtx] = makeCanvas(1024, 1024);
-  paintEngravedEndpaper(endCtx, 1024, 1024, 64, 64, "#dfdacf", "#2c2a24");
+  paintEngravedEndpaper(endCtx, 1024, 1024, 64, 64, "#dedcd6", "#343532");
   const endpaper = toSrgbTexture(endC, maxAnisotropy);
   endpaper.wrapS = THREE.RepeatWrapping;
   endpaper.wrapT = THREE.RepeatWrapping;
@@ -1209,29 +1209,30 @@ const getSharedPaperTextures = (maxAnisotropy: number): SharedPaperTextures => {
   const leftPastedown = paintBoardPastedownTexture("left", maxAnisotropy);
   const rightPastedown = paintBoardPastedownTexture("right", maxAnisotropy);
 
-  // High-resolution finely striated warm-ivory page edges for splayed open-book blocks
+  // Crisp, bright finely-striated archival rag-paper edges (y = 0 maps to uvV = 1 bottom near board
+  // because Three.js CanvasTexture uses flipY = true; y = 512 maps to uvV = 0 top reading sheet!)
   const [edgeC, edgeCtx] = makeCanvas(1024, 512);
-  edgeCtx.fillStyle = "#ece6d9";
+  edgeCtx.fillStyle = "#f2f0ea";
   edgeCtx.fillRect(0, 0, 1024, 512);
   const er = mulberry32(99);
   for (let y = 0; y < 512; y += 1) {
     const isLine = y % 2 === 0;
-    const shade = isLine ? Math.floor(224 + er() * 20) : Math.floor(198 + er() * 22);
-    edgeCtx.fillStyle = `rgb(${shade}, ${shade - 4}, ${shade - 12})`;
+    const shade = isLine ? Math.floor(243 + er() * 11) : Math.floor(221 + er() * 14);
+    edgeCtx.fillStyle = `rgb(${shade}, ${shade - 2}, ${shade - 6})`;
     edgeCtx.fillRect(0, y, 1024, 1);
     if (y % 22 === 0) {
-      edgeCtx.fillStyle = `rgba(92, 82, 68, ${0.18 + er() * 0.08})`;
-      edgeCtx.fillRect(0, y, 1024, 1.5);
+      edgeCtx.fillStyle = `rgba(92, 86, 76, ${0.15 + er() * 0.07})`;
+      edgeCtx.fillRect(0, y, 1024, 1.2);
     }
   }
-  for (let i = 0; i < 600; i += 1) {
-    edgeCtx.fillStyle = i % 2 === 0 ? "rgba(255,252,245,0.06)" : "rgba(70,60,48,0.05)";
-    edgeCtx.fillRect(er() * 1024, er() * 512, 18 + er() * 90, 2);
+  for (let i = 0; i < 420; i += 1) {
+    edgeCtx.fillStyle = i % 2 === 0 ? "rgba(255,254,250,0.09)" : "rgba(74,68,60,0.04)";
+    edgeCtx.fillRect(er() * 1024, er() * 512, 24 + er() * 96, 2);
   }
   const edgeAo = edgeCtx.createLinearGradient(0, 0, 0, 512);
-  edgeAo.addColorStop(0, "rgba(0, 0, 0, 0)");
-  edgeAo.addColorStop(0.76, "rgba(42, 36, 28, 0.06)");
-  edgeAo.addColorStop(1, "rgba(32, 26, 20, 0.2)");
+  edgeAo.addColorStop(0, "rgba(24, 22, 18, 0.22)");
+  edgeAo.addColorStop(0.24, "rgba(38, 35, 30, 0.05)");
+  edgeAo.addColorStop(1, "rgba(0, 0, 0, 0)");
   edgeCtx.fillStyle = edgeAo;
   edgeCtx.fillRect(0, 0, 1024, 512);
   const pageEdges = toSrgbTexture(edgeC, maxAnisotropy);
@@ -1925,14 +1926,14 @@ export const paintSpreadPageTexture = (
   };
 
   if (page.kind === "endpaper") {
-    paintEngravedEndpaper(ctx, W, H, 68, 90, "#dfdacf", "#2c2a24");
-    paintGutterShadow(0.28);
+    paintEngravedEndpaper(ctx, W, H, 68, 90, "#dedcd6", "#343532");
+    paintGutterShadow(0.24);
     return toSrgbTexture(canvas, maxAnisotropy);
   }
 
-  // Luminous uncoated cotton-rag stock via cached ImageData tile pattern (zero fillRect loops!)
-  const paperPat = ctx.createPattern(getCottonPaperTile("#f4f0e8"), "repeat");
-  ctx.fillStyle = paperPat ?? "#f4f0e8";
+  // Tactile warm-ivory archival book stock calibrated for directional studio lighting (zero highlight blowout!)
+  const paperPat = ctx.createPattern(getCottonPaperTile("#e7e2d5"), "repeat");
+  ctx.fillStyle = paperPat ?? "#e7e2d5";
   ctx.fillRect(0, 0, W, H);
 
   // Whisper-thin outer edge tone
@@ -2112,8 +2113,8 @@ export const paintSpreadPageTexture = (
       ctx.globalAlpha = 1;
     }
 
-    ctx.fillStyle = "#221e1a";
-    ctx.font = `400 28px ${SANS}`;
+    ctx.fillStyle = "#191714";
+    ctx.font = `400 29px ${SANS}`;
     const paras = page.paragraphs ?? [];
     paras.forEach((para, pIdx) => {
       if (highlighter !== "none" && pIdx === 0) {

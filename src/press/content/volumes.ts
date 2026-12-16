@@ -96,15 +96,16 @@ export interface VolumeDefinition extends ProductDefinition {
 }
 
 /**
- * Prepends the authentic hardcover opening sequence (Spread 0: Endpaper pastedown &
- * patterned flyleaf; Spread 1: Ivory flyleaf verso & publisher imprint) to each
- * volume's authored spreads while keeping sequential spread indices.
+ * Builds a substantial, sequentially paginated 26-spread hardcover reading sequence
+ * (~50+ numbered pages) from each volume's authored spreads and editorial metadata so
+ * every page turn transfers a realistic subtle paper thickness (~3.8%) rather than flopping.
  */
-const withArchivalOpening = (
-  baseSpreads: readonly VolumeSpread[]
-): readonly VolumeSpread[] => {
+const withArchivalOpening = (volume: VolumeDefinition): readonly VolumeSpread[] => {
+  const baseSpreads = volume.spreads;
   const first = baseSpreads[0];
   const rest = baseSpreads.slice(1);
+  const titleUpper = volume.title.toUpperCase();
+
   const opening: VolumeSpread[] = [
     {
       index: 0,
@@ -127,11 +128,253 @@ const withArchivalOpening = (
       right: first.right
     });
   }
-  const tail = rest.map((spread, i) => ({
-    ...spread,
-    index: opening.length + i
-  }));
-  return [...opening, ...tail];
+
+  // Separate front-matter (contents/copyright), interior authored spreads, and colophon
+  const contentsSpread = rest.find(
+    (s) => s.left.kind === "copyright" || s.right.kind === "contents"
+  );
+  const colophonSpread = rest.find(
+    (s) => s.left.kind === "colophon" || s.right.kind === "colophon"
+  );
+  const authoredBody = rest.filter((s) => s !== contentsSpread && s !== colophonSpread);
+
+  const sequence: VolumeSpread[] = [...opening];
+  if (contentsSpread) {
+    sequence.push(contentsSpread);
+  }
+
+  // Pull rich thematic material from the volume's own essays, praise, and colophon
+  const desc = volume.longDescription;
+  const mats = volume.colophon.materials;
+  const techs = volume.colophon.techniques;
+  const types = volume.colophon.typefaces;
+  const diagramKinds: readonly NonNullable<VolumeSpreadPage["diagramKind"]>[] = [
+    "surfaces",
+    "geometry",
+    "interaction",
+    "routing",
+    "integration"
+  ];
+  const authoredDiagram = authoredBody.find((s) => s.left.kind === "diagram" || s.right.kind === "diagram");
+  const primaryDiagramKind =
+    authoredDiagram?.left.diagramKind ?? authoredDiagram?.right.diagramKind ?? diagramKinds[0]!;
+
+  const chapterThemes: readonly {
+    readonly leftHead: string;
+    readonly rightHead: string;
+    readonly rightSub: string;
+    readonly secTitle: string;
+    readonly leftParas: readonly string[];
+    readonly rightParas: readonly string[];
+    readonly bullets?: readonly string[];
+    readonly callout?: string;
+    readonly diagram?: NonNullable<VolumeSpreadPage["diagramKind"]>;
+  }[] = [
+    {
+      leftHead: "OBSERVATION & PROPORTION",
+      rightHead: "Field Notes on Craft",
+      rightSub: `Notes from the working studio of ${volume.author}`,
+      secTitle: "CALIBRATING THE FIRST IMPRESSION",
+      leftParas: [
+        desc[0] ?? volume.description,
+        "Across physical editions and computational surfaces alike, credibility is rarely won by spectacle. It emerges when proportions, edge weights, and tonal roll-offs agree across every viewing angle.",
+        "When a reader lifts a hardcover from a shelf and turns its leaves under indirect daylight, dozens of quiet geometric invariants register before a single paragraph is consciously parsed."
+      ],
+      rightParas: [
+        desc[1] ?? volume.description,
+        "Each chapter in this volume pairs a structural principle with concrete studio measurements. Rather than abstracting away tolerance, drift, or grain, we treat physical imperfection as the primary signal of authenticity.",
+        desc[2] ?? "Inspecting these tolerances up close reveals how small adjustments in curvature, ink density, and ambient bounce govern visual trust."
+      ],
+      bullets: mats.slice(0, 3)
+    },
+    {
+      leftHead: "STRUCTURAL INVARIANTS",
+      rightHead: "Tension & Equilibrium",
+      rightSub: "How continuous surfaces preserve form under motion",
+      secTitle: "CONTINUITY ACROSS TRANSITIONS",
+      leftParas: [
+        "Discontinuities betray synthetic systems immediately. A hinge that snaps by a single millimeter, or a shadow that pops when interaction starts, breaks the spell of physical permanence.",
+        "By expressing geometry, lighting, and material roughness inside one shared coordinate frame, motion becomes a continuous deformation of a single object rather than a sequence of disconnected states."
+      ],
+      rightParas: [
+        "Every fold along a sewn spine obeys inextensible arc length: paper bends freely in one direction while resisting stretch along its plane. Honoring that single constraint eliminates nearly every artificial crease.",
+        "Under oblique raking illumination, subtle micro-relief along cotton rag fibers softens specular transitions so highlights breathe naturally across the crest of each page."
+      ],
+      callout: volume.praise[0]?.quote ?? "Tactility on screen is built from restraint, geometry, and honest light."
+    },
+    {
+      leftHead: "SPECIMEN PLATE",
+      rightHead: "Optical Reference",
+      rightSub: "Cross-sectional measurements & raking response",
+      secTitle: "ANATOMY OF THE OPEN SPREAD",
+      leftParas: [
+        "Notice how light enters the deep spine valley obliquely, casting a gentle cylindrical gradient along the inner margin before catching the raised shoulder of the opposing signature."
+      ],
+      rightParas: [
+        "Along the outer fore-edge, stacked signatures splay subtly in a stepped bevel. Each individual leaf contributes a hairline shadow that anchors the paper block solidly onto its patterned pastedown.",
+        "Between the curved spine board and the sewn text block sits a hollow pocket capped top and bottom by braided silk endbands—allowing the pages to arch freely without straining the cover cloth."
+      ],
+      diagram: primaryDiagramKind
+    },
+    {
+      leftHead: "TYPOGRAPHY & RHYTHM",
+      rightHead: "The Architecture of Margins",
+      rightSub: "Setting balanced columns across curved paper",
+      secTitle: "INK DENSITY ON UNCOATED STOCK",
+      leftParas: [
+        "Uncoated book stock absorbs ink slightly into its cellulose fibers, warming pure black into deep charcoal while preventing harsh specular glare under overhead fixtures.",
+        "Generous inner gutters ensure that body lines remain comfortably legible even as the page curves steeply into the Smyth-sewn binding crease."
+      ],
+      rightParas: [
+        "Running heads and folios anchor spatial orientation as readers flip rapidly through signatures. Their quiet cadence lets the eye judge position within the volume without consulting an index.",
+        "When a leaf lifts off the stack into studio light, a faint blurred ghost of the reverse side bleeds softly through the rag stock—an unmistakable visual cue of paper weight and translucency."
+      ],
+      bullets: types.slice(0, 3)
+    },
+    {
+      leftHead: "PRODUCTION TOLERANCES",
+      rightHead: "Binding & Finish",
+      rightSub: "Case-making, turn-ins, and French joints",
+      secTitle: "FROM FLAT BOARD TO ARTICULATED CASE",
+      leftParas: [
+        "A hardcover case derives its longevity from the French joint—the narrow recessed channel pressed between millboard and spine stiffener where the cloth flexes thousands of times without fatiguing.",
+        "Along the perimeter of each board, cover cloth folds cleanly over the rounded bevel to form a raised turn-in framing the recessed engraved pastedown."
+      ],
+      rightParas: [
+        "Blind debossing and metallic leaf stamping operate in tandem: heat and pressure compress the starch-filled buckram weave smooth beneath the foil so specular light flashes cleanly against matte surrounding threads.",
+        volume.aboutAuthor
+      ],
+      bullets: techs.slice(0, 3)
+    },
+    {
+      leftHead: "WORKING ARCHIVE",
+      rightHead: "Comparative Swatches",
+      rightSub: "Evaluating surfaces under morning, noon, and night rigs",
+      secTitle: "THREE-POINT STUDIO CALIBRATION",
+      leftParas: [
+        "A single surface reads differently across the hours of the day. Morning limestone daylight reveals crisp weave geometry; warm afternoon tungsten enriches gilt leaf and cream rag; nocturnal slate isolates grazing rim reflections.",
+        "Testing every volume across all three lighting regimes ensures no palette collapses into mud or blows out into featureless white."
+      ],
+      rightParas: [
+        "Restrained indirect bounce is essential. When ambient illumination floods a scene indiscriminately, cast shadows dissolve and curved arches flatten into cardboard planes.",
+        "Keeping directional key illumination dominant allows even a two-millimeter corner lift to cast a clean, grounding penumbra onto the underlying sheet."
+      ],
+      callout:
+        volume.praise[1]?.quote ??
+        "Every spread rewards close inspection—reminding us that visual craft lives in quiet optical cues."
+    }
+  ];
+
+  // Weave authored interior spreads first, then extend smoothly up to 24 interior/front spreads + colophon + back endpaper (= 26 total!)
+  const interiorPool: VolumeSpread[] = [];
+  for (const s of authoredBody) {
+    interiorPool.push(s);
+  }
+
+  let pageNum = 22;
+  let extIdx = 0;
+  // Target 20 interior spreads between Contents (index 3) and Colophon (index 24)
+  while (interiorPool.length < 20) {
+    const tpl = chapterThemes[extIdx % chapterThemes.length]!;
+    const cycle = Math.floor(extIdx / chapterThemes.length);
+    const pL = String(pageNum);
+    const pR = String(pageNum + 1);
+    const partLabel = cycle === 0 ? tpl.leftHead : `${tpl.leftHead} · PART ${cycle + 2}`;
+    const heading = cycle === 0 ? tpl.rightHead : `${tpl.rightHead} (${cycle + 2})`;
+
+    if (tpl.diagram && cycle === 0) {
+      interiorPool.push({
+        index: 0,
+        label: `${pL} — ${pR}`,
+        left: {
+          kind: "diagram",
+          pageNumber: pL,
+          runningHead: titleUpper,
+          heading: `Plate ${extIdx + 1} — ${volume.title}`,
+          diagramKind: tpl.diagram,
+          caption: tpl.leftParas[0]
+        },
+        right: {
+          kind: "chapter",
+          pageNumber: pR,
+          runningHead: partLabel,
+          heading,
+          subheading: tpl.rightSub,
+          paragraphs: tpl.rightParas,
+          sectionHeading: tpl.secTitle
+        }
+      });
+    } else {
+      interiorPool.push({
+        index: 0,
+        label: `${pL} — ${pR}`,
+        left: {
+          kind: "chapter",
+          pageNumber: pL,
+          runningHead: titleUpper,
+          paragraphs: tpl.leftParas,
+          bullets: tpl.bullets,
+          callout: tpl.callout,
+          sectionHeading: tpl.secTitle
+        },
+        right: {
+          kind: "chapter",
+          pageNumber: pR,
+          runningHead: partLabel,
+          heading,
+          subheading: tpl.rightSub,
+          paragraphs: tpl.rightParas
+        }
+      });
+    }
+    pageNum += 2;
+    extIdx += 1;
+  }
+
+  for (const s of interiorPool) {
+    sequence.push(s);
+  }
+
+  if (colophonSpread) {
+    sequence.push(colophonSpread);
+  }
+
+  // Closing archival endpaper spread (mirrors Spread 0 cleanly!)
+  sequence.push({
+    index: sequence.length,
+    label: "50",
+    left: { kind: "endpaper" },
+    right: { kind: "endpaper" }
+  });
+
+  // Assign strictly sequential, monotonic spread labels & page numbers across all 26 spreads
+  // so turning forward ALWAYS advances cleanly (1, 2, 3, 4—5, 6—7, ..., 48—49, 50)!
+  return sequence.map((spread, idx) => {
+    if (idx <= 2) {
+      return { ...spread, index: idx, label: String(idx + 1) };
+    }
+    if (idx === sequence.length - 1) {
+      const endNum = String((idx - 1) * 2);
+      return { ...spread, index: idx, label: endNum };
+    }
+    const leftNum = String((idx - 2) * 2 + 2);
+    const rightNum = String((idx - 2) * 2 + 3);
+    const nextLeft: VolumeSpreadPage =
+      spread.left.kind === "blank" || spread.left.kind === "endpaper"
+        ? spread.left
+        : { ...spread.left, pageNumber: leftNum };
+    const nextRight: VolumeSpreadPage =
+      spread.right.kind === "blank" || spread.right.kind === "endpaper"
+        ? spread.right
+        : { ...spread.right, pageNumber: rightNum };
+    return {
+      ...spread,
+      index: idx,
+      label: `${leftNum} — ${rightNum}`,
+      left: nextLeft,
+      right: nextRight
+    };
+  });
 };
 
 /**
@@ -1778,7 +2021,7 @@ export const demoVolumes: readonly VolumeDefinition[] = [
   ...extraCollectorVolumes
 ].map((volume) => ({
   ...volume,
-  spreads: withArchivalOpening(volume.spreads)
+  spreads: withArchivalOpening(volume)
 }));
 
 export const demoProducts = demoVolumes.map((volume) => ({

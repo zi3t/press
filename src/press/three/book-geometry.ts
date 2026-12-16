@@ -952,6 +952,10 @@ export interface OpenCaseCrossSectionEndpoints {
   readonly pLz: number;
   readonly pRx: number;
   readonly pRz: number;
+  readonly effPhiL: number;
+  readonly effPhiR: number;
+  readonly zJointL: number;
+  readonly zJointR: number;
 }
 
 const evaluateOpenCrossSection = (
@@ -966,16 +970,33 @@ const evaluateOpenCrossSection = (
   const f = sinHalf * sinHalf; // 0 when open flat, 1 when closed 180 deg
   const closedSpineH = totalBlockDepth + 2 * R;
 
-  // French-joint anchor points
-  const pLx = -OPEN_X_JOINT * (1 - f) + 0.46 * f;
-  const pLz = (-leftDepth - R) * (1 - f) + (-rightDepth - R + closedSpineH) * f;
-  const pRx = OPEN_X_JOINT * (1 - f) + 0.46 * f;
-  const pRz = -rightDepth - R;
+  // Authentic physical case-bound spine step (full R - L elevation difference):
+  // Keeps left & right reading surfaces nearly level while the rigid cloth spine bridge
+  // drops crisply (~70deg) between the lifted thin-stack board and the flat desk board!
+  const safeTotal = Math.max(0.2, totalBlockDepth);
+  const fracL = clamp(leftDepth / safeTotal, 0, 1);
+  const fracR = clamp(rightDepth / safeTotal, 0, 1);
+  const asym = fracR - fracL; // +1 at Spread 0, 0 mid-book, -1 at Final Spread
+  const zJointL = Math.max(0, rightDepth - leftDepth) * 0.78 * (1 - f);
+  const zJointR = Math.max(0, leftDepth - rightDepth) * 0.78 * (1 - f);
 
-  const dLx = -Math.cos(phiL);
-  const dLz = Math.sin(phiL);
-  const dRx = Math.cos(phiR);
-  const dRz = Math.sin(phiR);
+  // Subtle desk-resting cant (~3deg max on lifted board, 0deg on flat desk board)
+  const cantL = Math.atan2(zJointL * 0.36, OPEN_BOARD_LEN) * (1 - f);
+  const cantR = Math.atan2(zJointR * 0.36, OPEN_BOARD_LEN) * (1 - f);
+  const effPhiL = phiL - cantL;
+  const effPhiR = phiR - cantR;
+
+  const halfSpan = 0.74 - 0.30 * Math.abs(asym);
+  const shiftX = 0.24 * asym;
+  const pLx = (shiftX - halfSpan) * (1 - f) + 0.46 * f;
+  const pLz = (zJointL - R) * (1 - f) + (-R + closedSpineH) * f;
+  const pRx = (shiftX + halfSpan) * (1 - f) + 0.46 * f;
+  const pRz = (zJointR - R) * (1 - f) + -R * f;
+
+  const dLx = -Math.cos(effPhiL);
+  const dLz = Math.sin(effPhiL);
+  const dRx = Math.cos(effPhiR);
+  const dRz = Math.sin(effPhiR);
 
   // 1. Left board stations (indices 0..4, index 4 is P_L)
   for (let i = 0; i <= 4; i += 1) {
@@ -986,14 +1007,13 @@ const evaluateOpenCrossSection = (
     _csTroughW[i] = 0;
   }
 
-  // 2. Continuous C1 cubic Hermite spine bridge + recessed open U-trough (indices 5..31)
-  const m = 1.5 * (1 - f) + 2.0 * f;
+  // 2. Continuous C1 cubic Hermite spine bridge (crisp taut step at ends, recessed U-trough mid-book)
+  const m = (0.58 - 0.28 * Math.abs(asym)) * (1 - f) + 2.0 * f;
   const t0x = -dLx * m;
   const t0z = -dLz * m;
   const t1x = dRx * m;
   const t1z = dRz * m;
-  const maxD = Math.max(leftDepth, rightDepth);
-  const zTrough = -maxD - 0.54 - R;
+  const troughDrop = (0.26 - 0.22 * Math.abs(asym)) * (1 - f);
 
   for (let k = 1; k < OPEN_SPINE_SEGS; k += 1) {
     const s = k / OPEN_SPINE_SEGS;
@@ -1014,7 +1034,7 @@ const evaluateOpenCrossSection = (
 
     const idx = 4 + k;
     _csX[idx] = hx;
-    _csZ[idx] = hz + (1 - f) * ((zTrough - hz) * wTrough - gJoint);
+    _csZ[idx] = hz - troughDrop * wTrough - gJoint * (1 - f);
     _csR[idx] = 0;
     _csTroughW[idx] = wTrough * (1 - f);
   }
@@ -1049,7 +1069,7 @@ const evaluateOpenCrossSection = (
     _csNz[i] = tx;
   }
 
-  return { pLx, pLz, pRx, pRz };
+  return { pLx, pLz, pRx, pRz, effPhiL, effPhiR, zJointL, zJointR };
 };
 
 interface OpenCaseVertDesc {

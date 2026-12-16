@@ -623,9 +623,11 @@ export const mountNewPressApp = (): void => {
     }
 
     const isCatalogue = state.shelfMode === "catalogue";
+    const isBoundarySpread = state.spreadIndex <= 0 || state.spreadIndex >= spreadCount - 1;
     document.body.classList.toggle("is-catalogue-mode", isCatalogue);
     document.body.classList.toggle("is-detail-open", state.detailOpen);
     document.body.classList.toggle("is-book-open", state.bookOpen);
+    document.body.classList.toggle("is-open-boundary-spread", state.bookOpen && isBoundarySpread);
     document.body.classList.toggle("is-magnifier-on", state.magnifier);
 
     if (shelfModeBtn) {
@@ -657,6 +659,10 @@ export const mountNewPressApp = (): void => {
 
     if (state.detailOpen) {
       updateCardsTrackPosition(Math.min(FEATURED_VOLUME_COUNT - 1, state.activeIndex));
+    } else if (state.bookOpen) {
+      const targetP = scrollProgressForState(state);
+      stage?.setScrollProgress(targetP, true);
+      updateCardsTrackPosition(targetP);
     }
 
     if (state.bookOpen || state.magnifier) {
@@ -701,6 +707,14 @@ export const mountNewPressApp = (): void => {
     centerTicker(instant);
   };
 
+  const defaultOpenSpreadIndex = (vol: VolumeDefinition): number => {
+    const richIdx = vol.spreads.findIndex(
+      (s, i) => i >= 2 && (s.left.kind === "chapter" || s.right.kind === "chapter")
+    );
+    if (richIdx >= 0) return richIdx;
+    return Math.min(4, Math.max(0, vol.spreads.length - 1));
+  };
+
   const updateState = (
     patch: Partial<CatalogueState>,
     historyMode: "push" | "replace" | "none" = "replace"
@@ -708,7 +722,19 @@ export const mountNewPressApp = (): void => {
     cancelFirstEntryAutoTour();
     const prevDetail = state.detailOpen;
     const prevBookOpen = state.bookOpen;
-    state = { ...state, ...patch };
+    const nextPatch: Partial<CatalogueState> = { ...patch };
+    if (
+      !prevBookOpen &&
+      nextPatch.bookOpen === true &&
+      nextPatch.spreadIndex === undefined &&
+      state.spreadIndex === 0
+    ) {
+      const targetVol = volumes[nextPatch.activeIndex ?? state.activeIndex];
+      if (targetVol) {
+        nextPatch.spreadIndex = defaultOpenSpreadIndex(targetVol);
+      }
+    }
+    state = { ...state, ...nextPatch };
     renderUI(false);
     syncHistory(historyMode);
 
@@ -1107,9 +1133,10 @@ export const mountNewPressApp = (): void => {
   // Initial sync
   const initP = scrollProgressForState(state);
   renderUI(true);
+  stage?.setScrollProgress(initP, true);
+  updateCardsTrackPosition(initP);
   if (!state.detailOpen && !state.bookOpen) {
     scrollToProgress(initP, false);
-    updateCardsTrackPosition(initP);
     startFirstEntryAutoTour();
   }
   document.fonts?.ready.then(() => centerTicker(true));

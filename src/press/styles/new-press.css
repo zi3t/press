@@ -28,9 +28,9 @@
   --detail-grad-mid: #ebe6de;
   --detail-grad-bottom: #dfe8f0;
 
-  --header-h: 72px;
-  --footer-h: 44px;
-  --gutter: clamp(16px, 2vw, 28px);
+  --header-h: 64px;
+  --footer-h: 36px;
+  --gutter: clamp(10px, 1.1vw, 18px);
   --radius-plate: 8px;
 }
 
@@ -161,12 +161,12 @@ a:focus-visible {
 }
 
 .press-header-row--top {
-  height: 38px;
+  height: 34px;
   border-bottom: 1px solid var(--surface-rule);
 }
 
 .press-header-row--sub {
-  height: 34px;
+  height: 30px;
 }
 
 .press-brand {
@@ -335,7 +335,7 @@ body.is-detail-open .press-canvas-overlay {
 .press-ticker-wrap {
   position: relative;
   overflow: hidden;
-  padding: 6px 0 12px;
+  padding: 2px 0 8px;
   user-select: none;
   mask-image: linear-gradient(90deg, transparent 0%, transparent 2%, #000 11%, #000 89%, transparent 98%, transparent 100%);
   -webkit-mask-image: linear-gradient(90deg, transparent 0%, transparent 2%, #000 11%, #000 89%, transparent 98%, transparent 100%);
@@ -402,8 +402,8 @@ body.is-detail-open .press-ticker-wrap {
 }
 
 body.is-detail-open .press-hero-desk {
-  grid-template-columns: minmax(0, 1.24fr) minmax(340px, 0.86fr);
-  gap: clamp(20px, 2.8vw, 44px);
+  grid-template-columns: minmax(0, 1.32fr) minmax(340px, 0.82fr);
+  gap: clamp(18px, 2.4vw, 38px);
 }
 
 .press-stage-column {
@@ -413,17 +413,16 @@ body.is-detail-open .press-hero-desk {
 
 body.is-detail-open .press-stage-column {
   position: sticky;
-  top: calc(var(--header-h) + 12px);
+  top: calc(var(--header-h) + 10px);
   z-index: 30;
 }
 
 .press-stage-plate {
   position: relative;
   width: 100%;
-  max-width: min(100%, 1160px);
-  height: calc(100svh - var(--header-h) - var(--footer-h) - 86px);
+  max-width: 100%;
+  height: calc(100svh - var(--header-h) - var(--footer-h) - 66px);
   min-height: 440px;
-  max-height: 820px;
   border-radius: var(--radius-plate);
   background-color: transparent;
   transition: max-width 480ms cubic-bezier(0.22, 1, 0.36, 1), height 480ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -431,7 +430,7 @@ body.is-detail-open .press-stage-column {
 
 body.is-detail-open .press-stage-plate {
   max-width: 100%;
-  height: calc(100svh - var(--header-h) - var(--footer-h) - 88px);
+  height: calc(100svh - var(--header-h) - var(--footer-h) - 68px);
 }
 
 /* Stacked separate rounded painting cards (with crisp 18px gap between cards!) */
@@ -454,9 +453,8 @@ body.is-detail-open .press-stage-plate {
 
 .press-featured-card {
   width: 100%;
-  height: calc(100svh - var(--header-h) - var(--footer-h) - 86px);
+  height: calc(100svh - var(--header-h) - var(--footer-h) - 66px);
   min-height: 440px;
-  max-height: 820px;
   border-radius: var(--radius-plate);
   background-size: cover;
   background-position: center;
@@ -465,7 +463,7 @@ body.is-detail-open .press-stage-plate {
 }
 
 body.is-detail-open .press-featured-card {
-  height: calc(100svh - var(--header-h) - var(--footer-h) - 88px);
+  height: calc(100svh - var(--header-h) - var(--footer-h) - 68px);
 }
 
 .press-stage-hit {
@@ -579,6 +577,11 @@ body.is-catalogue-mode:not(.is-detail-open) .press-cards-viewport {
   opacity: 1;
 }
 
+body.is-catalogue-mode.is-book-open:not(.is-detail-open) .press-cards-viewport {
+  /* In Full Catalogue open mode, show the standing 3D bookshelf behind the open book, never a Featured card */
+  opacity: 0;
+}
+
 /* Keep controls, loupe & cover pills above the full-viewport 3D canvas overlay (z-index: 62) */
 .press-magnifier-btn,
 .press-cover-pills,
@@ -656,7 +659,7 @@ body.is-magnifier-on .press-cover-pills {
   transform: translateY(-1px);
 }
 
-/* Centered "- Close book -" pill over open spread spine (appears ONLY when hovering center gutter!) */
+/* Centered "- Close book -" pill over open spread spine (visible on first & final spreads, unobstructed mid-book!) */
 .press-close-book-pill {
   position: absolute;
   left: 50%;
@@ -681,6 +684,7 @@ body.is-magnifier-on .press-cover-pills {
   transition: opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease;
 }
 
+body.is-book-open.is-open-boundary-spread:not(.is-page-turning):not(.is-magnifier-on) .press-close-book-pill,
 body.is-book-open.is-open-center-hover:not(.is-page-turning):not(.is-magnifier-on) .press-close-book-pill,
 body.is-book-open:not(.is-page-turning):not(.is-magnifier-on) .press-close-book-pill:hover {
   opacity: 1;
@@ -722,25 +726,40 @@ body.is-book-open:not(.is-page-turning):not(.is-magnifier-on) .press-close-book-
 .press-look-bar {
   position: absolute;
   left: 50%;
-  bottom: 18px;
+  bottom: 8px;
   z-index: 66;
   transform: translate(-50%, 16px);
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 14px;
+  padding: 6px 14px;
   border-radius: 6px;
   background: var(--surface-pill-bg);
   color: var(--surface-pill-fg);
   border: 1px solid var(--surface-pill-border);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.24);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
   font-family: var(--font-mono);
   font-size: 11.5px;
   letter-spacing: 0.04em;
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 240ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 240ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1), background-color 220ms ease;
+}
+
+body.is-catalogue-mode.is-book-open:not(.is-detail-open) .press-look-bar {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--surface-fg);
+}
+
+body.is-catalogue-mode.is-book-open:not(.is-detail-open) .press-look-btn {
+  color: var(--surface-fg);
+}
+
+body.is-catalogue-mode.is-book-open:not(.is-detail-open) .press-look-sep {
+  background: var(--surface-rule-soft);
 }
 
 body.is-book-open .press-look-bar {
