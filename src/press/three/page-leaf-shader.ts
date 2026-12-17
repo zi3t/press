@@ -210,10 +210,13 @@ export class PageChainSolver {
 
         const lagOffset = velFlex * (0.44 * this.sinPiU[i]! - 0.34 * Math.pow(u, 1.75)) * lift;
         const droop = (gravitySag + midBow) * this.sinPiU[i]!;
-        let targetTheta = mix(tR, tL, tBase) + lagOffset + droop;
+        // Natural sculptural C-arch billow mid-turn so upright leaves curve gracefully toward the viewer
+        // and catch rich light-to-shadow gradients instead of standing like a flat rigid board!
+        const airBillow = (-0.42 * (1 - u) + 0.24 * Math.pow(u, 1.45)) * lift * lift;
+        let targetTheta = mix(tR, tL, tBase) + lagOffset + droop + airBillow;
 
-        const lo = Math.min(tR, tL) - 0.14 * lift;
-        const hi = Math.max(tR, tL) + 0.14 * lift;
+        const lo = Math.min(tR, tL) - 0.52 * lift;
+        const hi = Math.max(tR, tL) + 0.52 * lift;
         targetTheta = clamp(targetTheta, lo, hi);
 
         const stiffness = 285 * (1 - 0.52 * Math.pow(u, 1.1));
@@ -532,7 +535,7 @@ export const createPageLeafMaterials = (
       color: 0xffffff,
       roughness: 0.92,
       metalness: 0.0,
-      envMapIntensity: 0.34,
+      envMapIntensity: 0.22,
       normalMap: paperNormalMap,
       normalScale: new THREE.Vector2(0.32, 0.32),
       side: THREE.FrontSide,

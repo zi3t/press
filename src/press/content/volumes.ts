@@ -178,12 +178,16 @@ const withArchivalOpening = (volume: VolumeDefinition): readonly VolumeSpread[] 
       leftParas: [
         desc[0] ?? volume.description,
         "Across physical editions and computational surfaces alike, credibility is rarely won by spectacle. It emerges when proportions, edge weights, and tonal roll-offs agree across every viewing angle.",
-        "When a reader lifts a hardcover from a shelf and turns its leaves under indirect daylight, dozens of quiet geometric invariants register before a single paragraph is consciously parsed."
+        "When a reader lifts a hardcover from a shelf and turns its leaves under indirect daylight, dozens of quiet geometric invariants register before a single paragraph is consciously parsed.",
+        "We begin every studio audit by stripping away ornament and observing raw silhouette, margin rhythm, and shadow falloff under neutral north light. Only when the unadorned structure reads with complete clarity do we reintroduce ink, cloth texture, and metallic stamping.",
+        "Notice how a generous outer margin does more than protect the text block from thumbs: it establishes a quiet optical frame that allows dense columns of serif prose to breathe across the convex arch of the bound sheet."
       ],
       rightParas: [
         desc[1] ?? volume.description,
         "Each chapter in this volume pairs a structural principle with concrete studio measurements. Rather than abstracting away tolerance, drift, or grain, we treat physical imperfection as the primary signal of authenticity.",
-        desc[2] ?? "Inspecting these tolerances up close reveals how small adjustments in curvature, ink density, and ambient bounce govern visual trust."
+        desc[2] ?? "Inspecting these tolerances up close reveals how small adjustments in curvature, ink density, and ambient bounce govern visual trust.",
+        "In practice, the relationship between paper caliper, sewing tension, and board overhang behaves like a coupled mechanical system. Increase the signature count by two folds and the spine arch steepens; lighten the stock by ten grams per square meter and the gutter shadow softens immediately.",
+        "By documenting both the nominal target and the observed studio deviation, these working notes preserve the subtle craft judgments that rarely survive into finished specification sheets."
       ],
       bullets: mats.slice(0, 3)
     },
@@ -194,11 +198,15 @@ const withArchivalOpening = (volume: VolumeDefinition): readonly VolumeSpread[] 
       secTitle: "CONTINUITY ACROSS TRANSITIONS",
       leftParas: [
         "Discontinuities betray synthetic systems immediately. A hinge that snaps by a single millimeter, or a shadow that pops when interaction starts, breaks the spell of physical permanence.",
-        "By expressing geometry, lighting, and material roughness inside one shared coordinate frame, motion becomes a continuous deformation of a single object rather than a sequence of disconnected states."
+        "By expressing geometry, lighting, and material roughness inside one shared coordinate frame, motion becomes a continuous deformation of a single object rather than a sequence of disconnected states.",
+        "Observe the spine valley as a leaf lifts from the right stack and arcs across the gutter. At no instant does the sheet detach from its sewn anchor or stretch beyond its physical trim width; every curve is a smooth developable sweep governed by elastic stiffness and gravity.",
+        "Equally important is what happens to the opposing stack while a turn is underway. As paper weight transfers from right to left, the thinner board gently rises along the French joint so both reading surfaces remain balanced at nearly the same elevation."
       ],
       rightParas: [
         "Every fold along a sewn spine obeys inextensible arc length: paper bends freely in one direction while resisting stretch along its plane. Honoring that single constraint eliminates nearly every artificial crease.",
-        "Under oblique raking illumination, subtle micro-relief along cotton rag fibers softens specular transitions so highlights breathe naturally across the crest of each page."
+        "Under oblique raking illumination, subtle micro-relief along cotton rag fibers softens specular transitions so highlights breathe naturally across the crest of each page.",
+        "When a reader pauses mid-turn and holds a corner above the text block, gravity settles the upper sheet into a gentle catenary while the corner curl pivots smoothly toward the point of contact. Releasing the leaf either carries it cleanly over the apex or lets it settle back flush without bounce.",
+        "Preserving momentum across rapid multi-page flicks allows consecutive leaves to overlap in mid-air, revealing the layered cadence of signatures just as they behave on a wooden reading desk."
       ],
       callout: volume.praise[0]?.quote ?? "Tactility on screen is built from restraint, geometry, and honest light."
     },
@@ -212,7 +220,9 @@ const withArchivalOpening = (volume: VolumeDefinition): readonly VolumeSpread[] 
       ],
       rightParas: [
         "Along the outer fore-edge, stacked signatures splay subtly in a stepped bevel. Each individual leaf contributes a hairline shadow that anchors the paper block solidly onto its patterned pastedown.",
-        "Between the curved spine board and the sewn text block sits a hollow pocket capped top and bottom by braided silk endbands—allowing the pages to arch freely without straining the cover cloth."
+        "Between the curved spine board and the sewn text block sits a hollow pocket capped top and bottom by braided silk endbands—allowing the pages to arch freely without straining the cover cloth.",
+        "Measure the luminance gradient from the sewn center crease to the outer fore-edge across three daylight conditions. Even on uncoated ivory stock, the crest of the right-hand arch catches directional studio light while the inner shoulder drops into warm, velvety penumbra.",
+        "When properly calibrated, the dark outer pastedown border and rolled cloth turn-in frame the bright rag paper with unmistakable architectural depth—requiring zero exaggerated outlines or artificial vignettes."
       ],
       diagram: primaryDiagramKind
     },
@@ -223,11 +233,15 @@ const withArchivalOpening = (volume: VolumeDefinition): readonly VolumeSpread[] 
       secTitle: "INK DENSITY ON UNCOATED STOCK",
       leftParas: [
         "Uncoated book stock absorbs ink slightly into its cellulose fibers, warming pure black into deep charcoal while preventing harsh specular glare under overhead fixtures.",
-        "Generous inner gutters ensure that body lines remain comfortably legible even as the page curves steeply into the Smyth-sewn binding crease."
+        "Generous inner gutters ensure that body lines remain comfortably legible even as the page curves steeply into the Smyth-sewn binding crease.",
+        "Traditional book proportions establish an asymmetric optical balance across the double-page spread: the paired inner margins combine to form a central river roughly equal in visual weight to each outer margin, while the deeper foot margin anchors the text block against gravity.",
+        "Setting running prose at a measured line length of sixty to sixty-eight characters prevents eye fatigue during sustained reading and keeps hyphenation unobtrusive across curved paper surfaces."
       ],
       rightParas: [
         "Running heads and folios anchor spatial orientation as readers flip rapidly through signatures. Their quiet cadence lets the eye judge position within the volume without consulting an index.",
-        "When a leaf lifts off the stack into studio light, a faint blurred ghost of the reverse side bleeds softly through the rag stock—an unmistakable visual cue of paper weight and translucency."
+        "When a leaf lifts off the stack into studio light, a faint blurred ghost of the reverse side bleeds softly through the rag stock—an unmistakable visual cue of paper weight and translucency.",
+        "First-line paragraph indentation replaces excess vertical gaps with an unbroken typographic texture, allowing the eye to scan down the column smoothly while still signaling each shift in thought.",
+        "Viewed beneath an optical loupe, crisp letterpress serifs and fine paper tooth reinforce one another: sharp ink terminals contrast cleanly against the subtle warm randomness of laid cotton fibers."
       ],
       bullets: types.slice(0, 3)
     },
@@ -238,11 +252,15 @@ const withArchivalOpening = (volume: VolumeDefinition): readonly VolumeSpread[] 
       secTitle: "FROM FLAT BOARD TO ARTICULATED CASE",
       leftParas: [
         "A hardcover case derives its longevity from the French joint—the narrow recessed channel pressed between millboard and spine stiffener where the cloth flexes thousands of times without fatiguing.",
-        "Along the perimeter of each board, cover cloth folds cleanly over the rounded bevel to form a raised turn-in framing the recessed engraved pastedown."
+        "Along the perimeter of each board, cover cloth folds cleanly over the rounded bevel to form a raised turn-in framing the recessed engraved pastedown.",
+        "Heavy binders board is trimmed three millimeters proud of the sewn text block on head, foot, and fore-edge. That quiet square protects the trimmed signatures on the shelf and casts a crisp hairline shadow onto the endpaper inside.",
+        "At the head and tail of the spine, woven silk Kapitalbands bridge the narrow gap between the folded signatures and the outer cloth spine—reinforcing the vulnerable top edge where readers pull a volume from a crowded row."
       ],
       rightParas: [
         "Blind debossing and metallic leaf stamping operate in tandem: heat and pressure compress the starch-filled buckram weave smooth beneath the foil so specular light flashes cleanly against matte surrounding threads.",
-        volume.aboutAuthor
+        volume.aboutAuthor,
+        "During final casing-in, engraved endpapers are tipped onto the outermost signatures and pasted firmly across the interior boards, locking the sewn text block into the articulated cloth shell without restricting its flat-opening arch.",
+        "Every finishing decision—from grain direction of the rag paper to the stitch density of the headband—serves a single purpose: ensuring the book opens willingly, lies calm on the desk, and improves with decades of handling."
       ],
       bullets: techs.slice(0, 3)
     },
@@ -253,11 +271,15 @@ const withArchivalOpening = (volume: VolumeDefinition): readonly VolumeSpread[] 
       secTitle: "THREE-POINT STUDIO CALIBRATION",
       leftParas: [
         "A single surface reads differently across the hours of the day. Morning limestone daylight reveals crisp weave geometry; warm afternoon tungsten enriches gilt leaf and cream rag; nocturnal slate isolates grazing rim reflections.",
-        "Testing every volume across all three lighting regimes ensures no palette collapses into mud or blows out into featureless white."
+        "Testing every volume across all three lighting regimes ensures no palette collapses into mud or blows out into featureless white.",
+        "In morning studio light, cool skylight fill balances the warm upper-left key so white paper remains crisp and neutral while deep spine cavities retain legible detail. Under dusk and nocturnal rigs, restrained exposure preserves paper readability without blinding glare.",
+        "Evaluating metallic foil separately from diffuse buckram ensures that subtle pointer movement awakens realistic specular sweeps along stamped titles without washing out light-colored covers."
       ],
       rightParas: [
         "Restrained indirect bounce is essential. When ambient illumination floods a scene indiscriminately, cast shadows dissolve and curved arches flatten into cardboard planes.",
-        "Keeping directional key illumination dominant allows even a two-millimeter corner lift to cast a clean, grounding penumbra onto the underlying sheet."
+        "Keeping directional key illumination dominant allows even a two-millimeter corner lift to cast a clean, grounding penumbra onto the underlying sheet.",
+        "Equally critical is calibrating highlight compression: real cotton paper reflects light softly rather than clipping to digital white, maintaining subtle tonal curvature across every square millimeter of the open spread.",
+        "Together, controlled lighting, honest paper physics, and disciplined typography turn a browser viewport into a quiet, tangible reading table."
       ],
       callout:
         volume.praise[1]?.quote ??
@@ -265,11 +287,47 @@ const withArchivalOpening = (volume: VolumeDefinition): readonly VolumeSpread[] 
     }
   ];
 
+  // Supplement sparse authored chapter pages so every spread across all 15 volumes has authentic full-page book density
+  const supplementPool: readonly string[] = [
+    desc[0] ?? volume.description,
+    desc[1] ?? "Across physical editions and computational surfaces alike, credibility emerges when proportions, edge weights, and tonal roll-offs agree across every viewing angle.",
+    desc[2] ?? "Inspecting these tolerances up close reveals how small adjustments in curvature, ink density, and ambient bounce govern visual trust.",
+    "In practice, traditional book proportions establish a quiet optical balance across the double-page spread: generous inner gutters preserve legibility into the sewn crease while crisp outer margins frame the prose cleanly.",
+    "Uncoated cotton-rag stock absorbs ink gently into its fibers, warming deep black into velvety charcoal and letting directional studio light trace the natural arch of each signature without harsh specular glare.",
+    "Every finishing detail—from the woven silk Kapitalband at head and tail to the stepped bevel of the fore-edge—reinforces the physical honesty of a volume built to open smoothly and endure decades of reference."
+  ];
+
+  const enrichChapterPage = (page: VolumeSpreadPage, seedOffset: number): VolumeSpreadPage => {
+    if (page.kind !== "chapter") return page;
+    const paras = page.paragraphs ?? [];
+    const extraCount =
+      (page.bullets?.length ? 1 : 0) +
+      (page.callout ? 1 : 0) +
+      (page.sectionHeading ? 1 : 0) +
+      (page.caption ? 1 : 0) +
+      (page.heading ? 1 : 0);
+    const totalWeight = paras.length + extraCount;
+    if (totalWeight >= 5) return page;
+    const needed = Math.max(0, 5 - totalWeight);
+    const nextParas = [...paras];
+    for (let i = 0; i < needed; i += 1) {
+      const candidate = supplementPool[(seedOffset + i) % supplementPool.length]!;
+      if (!nextParas.includes(candidate)) {
+        nextParas.push(candidate);
+      }
+    }
+    return { ...page, paragraphs: nextParas };
+  };
+
   // Weave authored interior spreads first, then extend smoothly up to 24 interior/front spreads + colophon + back endpaper (= 26 total!)
   const interiorPool: VolumeSpread[] = [];
-  for (const s of authoredBody) {
-    interiorPool.push(s);
-  }
+  authoredBody.forEach((s, idx) => {
+    interiorPool.push({
+      ...s,
+      left: enrichChapterPage(s.left, idx * 2),
+      right: enrichChapterPage(s.right, idx * 2 + 1)
+    });
+  });
 
   let pageNum = 22;
   let extIdx = 0;

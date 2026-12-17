@@ -96,11 +96,11 @@ const getCottonPaperTile = (baseHex: string): HTMLCanvasElement => {
   const d = img.data;
   const r = mulberry32(hashSlug(baseHex) + 193);
   for (let i = 0; i < S * S; i += 1) {
-    const jitter = (r() - 0.5) * 9 + (r() - 0.5) * 5;
+    const jitter = (r() - 0.5) * 6.5 + (r() - 0.5) * 3.5;
     const o = i * 4;
     d[o] = Math.max(0, Math.min(255, br + jitter));
     d[o + 1] = Math.max(0, Math.min(255, bg + jitter));
-    d[o + 2] = Math.max(0, Math.min(255, bb + jitter * 1.1));
+    d[o + 2] = Math.max(0, Math.min(255, bb + jitter * 1.05));
     d[o + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
@@ -1046,7 +1046,7 @@ const paintBoardPastedownTexture = (
   const W = 1408;
   const H = 2048;
   const [canvas, ctx] = makeCanvas(W, H);
-  paintEngravedEndpaper(ctx, W, H, 68, 90, "#dedcd6", "#343532");
+  paintEngravedEndpaper(ctx, W, H, 68, 90, "#e4e2dc", "#323330");
 
   // Subtle realistic French-hinge binding-crease shadow right along the inner spine edge
   const creaseSpan = 132;
@@ -1200,7 +1200,7 @@ const getSharedPaperTextures = (maxAnisotropy: number): SharedPaperTextures => {
 
   // Dense archival engraved endpaper (64x64 exact divisor of 1024 -> zero wrap seam!)
   const [endC, endCtx] = makeCanvas(1024, 1024);
-  paintEngravedEndpaper(endCtx, 1024, 1024, 64, 64, "#dedcd6", "#343532");
+  paintEngravedEndpaper(endCtx, 1024, 1024, 64, 64, "#e4e2dc", "#323330");
   const endpaper = toSrgbTexture(endC, maxAnisotropy);
   endpaper.wrapS = THREE.RepeatWrapping;
   endpaper.wrapT = THREE.RepeatWrapping;
@@ -1209,29 +1209,41 @@ const getSharedPaperTextures = (maxAnisotropy: number): SharedPaperTextures => {
   const leftPastedown = paintBoardPastedownTexture("left", maxAnisotropy);
   const rightPastedown = paintBoardPastedownTexture("right", maxAnisotropy);
 
-  // Crisp, bright finely-striated archival rag-paper edges (y = 0 maps to uvV = 1 bottom near board
-  // because Three.js CanvasTexture uses flipY = true; y = 512 maps to uvV = 0 top reading sheet!)
+  // Crisp, mip-safe multi-frequency striated archival rag-paper edges (y = 0 maps to uvV = 1 bottom near board
+  // because Three.js CanvasTexture uses flipY = true; y = 512 maps to uvV = 0 top reading sheet!).
+  // Multi-scale sheet & 16-leaf signature bands stay crisp even under mipmapping on splayed fore-edge cliffs!
   const [edgeC, edgeCtx] = makeCanvas(1024, 512);
-  edgeCtx.fillStyle = "#f2f0ea";
+  edgeCtx.fillStyle = "#ece9e1";
   edgeCtx.fillRect(0, 0, 1024, 512);
   const er = mulberry32(99);
   for (let y = 0; y < 512; y += 1) {
-    const isLine = y % 2 === 0;
-    const shade = isLine ? Math.floor(243 + er() * 11) : Math.floor(221 + er() * 14);
-    edgeCtx.fillStyle = `rgb(${shade}, ${shade - 2}, ${shade - 6})`;
+    // Low-frequency signature bundle modulation (period ~28px) + mid-frequency leaf groups (period ~7px) + crisp individual sheets
+    const sigPhase = (y % 28) / 28;
+    const sigWave = Math.sin(sigPhase * Math.PI) * 14 - 7;
+    const grpPhase = (y % 7) / 7;
+    const grpWave = grpPhase < 0.45 ? 9 : -11;
+    const sheetTick = y % 3 === 0 ? -12 : y % 3 === 1 ? 6 : 0;
+    const jitter = (er() - 0.5) * 10;
+    const base = Math.max(176, Math.min(248, Math.round(226 + sigWave + grpWave + sheetTick + jitter)));
+    edgeCtx.fillStyle = `rgb(${base}, ${base - 2}, ${base - 6})`;
     edgeCtx.fillRect(0, y, 1024, 1);
-    if (y % 22 === 0) {
-      edgeCtx.fillStyle = `rgba(92, 86, 76, ${0.15 + er() * 0.07})`;
-      edgeCtx.fillRect(0, y, 1024, 1.2);
+
+    // Distinct Smyth-sewn folded signature shadow grooves (visible clearly on fore-edge & tail!)
+    if (y % 28 === 0 || y % 28 === 1) {
+      edgeCtx.fillStyle = `rgba(68, 62, 52, ${y % 28 === 0 ? 0.34 : 0.16})`;
+      edgeCtx.fillRect(0, y, 1024, 1);
+    } else if (y % 7 === 0) {
+      edgeCtx.fillStyle = `rgba(82, 76, 65, ${0.14 + er() * 0.08})`;
+      edgeCtx.fillRect(0, y, 1024, 1);
     }
   }
   for (let i = 0; i < 420; i += 1) {
-    edgeCtx.fillStyle = i % 2 === 0 ? "rgba(255,254,250,0.09)" : "rgba(74,68,60,0.04)";
-    edgeCtx.fillRect(er() * 1024, er() * 512, 24 + er() * 96, 2);
+    edgeCtx.fillStyle = i % 2 === 0 ? "rgba(255,254,250,0.08)" : "rgba(62,56,48,0.06)";
+    edgeCtx.fillRect(er() * 1024, er() * 512, 36 + er() * 120, 2);
   }
   const edgeAo = edgeCtx.createLinearGradient(0, 0, 0, 512);
-  edgeAo.addColorStop(0, "rgba(24, 22, 18, 0.22)");
-  edgeAo.addColorStop(0.24, "rgba(38, 35, 30, 0.05)");
+  edgeAo.addColorStop(0, "rgba(24, 22, 18, 0.28)");
+  edgeAo.addColorStop(0.22, "rgba(38, 35, 30, 0.06)");
   edgeAo.addColorStop(1, "rgba(0, 0, 0, 0)");
   edgeCtx.fillStyle = edgeAo;
   edgeCtx.fillRect(0, 0, 1024, 512);
@@ -1380,19 +1392,66 @@ export const createBookAtlasTextures = (
         diffCtx.drawImage(img, sx, sy, sw, sh, frontBleedX, wrapY, frontBleedW, wrapH);
         diffCtx.restore();
 
-        // 2. Seamlessly mirror-wrap the left strip of the cover onto the spine (zero seam, zero stretch)
+        // 2. Seamlessly mirror-wrap the cover artwork onto the spine AND full back cover
+        // so both front and back outer rolled turn-ins wrap real printed sky/landscape artwork when opened!
         diffCtx.save();
         diffCtx.beginPath();
-        diffCtx.rect(spineBleedX, wrapY, spineBleedW, wrapH);
+        diffCtx.rect(0, wrapY, frontBleedX, wrapH);
         diffCtx.clip();
         diffCtx.translate(frontBleedX, 0);
         diffCtx.scale(-1, 1);
         diffCtx.drawImage(img, sx, sy, sw, sh, 0, wrapY, frontBleedW, wrapH);
+        // Extend mirrored tail cleanly to x = 0 across the back fore-edge bleed
+        diffCtx.translate(frontBleedW * 2, 0);
+        diffCtx.scale(-1, 1);
+        diffCtx.drawImage(img, sx, sy, sw, sh, 0, wrapY, frontBleedW, wrapH);
+        diffCtx.restore();
+
+        // 2b. Re-stamp legible editorial back-cover blurb in the calm upper zone
+        diffCtx.save();
+        const backTextCol = fineArtCfg.lightTop ? (fineArtCfg.markInk ?? "#181916") : "#f5eedc";
+        if (!fineArtCfg.lightTop && fineArtCfg.glazeRgb) {
+          const backGlaze = diffCtx.createLinearGradient(0, COVER_TOP, 0, COVER_TOP + 520);
+          backGlaze.addColorStop(0, `rgba(${fineArtCfg.glazeRgb}, 0.44)`);
+          backGlaze.addColorStop(0.75, `rgba(${fineArtCfg.glazeRgb}, 0.22)`);
+          backGlaze.addColorStop(1, `rgba(${fineArtCfg.glazeRgb}, 0)`);
+          diffCtx.fillStyle = backGlaze;
+          diffCtx.fillRect(0, wrapY, spineBleedX, 560);
+        }
+        diffCtx.fillStyle = backTextCol;
+        diffCtx.textAlign = "left";
+        diffCtx.font = `400 18px ${MONO}`;
+        diffCtx.globalAlpha = 0.78;
+        diffCtx.fillText(
+          `[ ${volume.spine.eyebrow.toUpperCase()} · EDITION ${volume.editionYear} ]`,
+          BACK_LEFT + 92,
+          COVER_TOP + 132
+        );
+        diffCtx.globalAlpha = 0.94;
+        diffCtx.font = `400 32px ${SERIF}`;
+        const afterDescY = drawWrappedLines(
+          diffCtx,
+          volume.description,
+          BACK_LEFT + 92,
+          COVER_TOP + 206,
+          BACK_RIGHT - BACK_LEFT - 184,
+          44
+        );
+        diffCtx.font = `400 22px ${SANS}`;
+        diffCtx.globalAlpha = 0.8;
+        drawWrappedLines(
+          diffCtx,
+          volume.aboutAuthor,
+          BACK_LEFT + 92,
+          afterDescY + 26,
+          BACK_RIGHT - BACK_LEFT - 184,
+          33
+        );
         diffCtx.restore();
 
         // 3. Extract physically aligned gold/copper foil mask, spot gloss, and tactile relief bump
-        const regionX = spineBleedX;
-        const regionW = ATLAS_W - spineBleedX;
+        const regionX = 0;
+        const regionW = ATLAS_W;
         const srcData = diffCtx.getImageData(regionX, wrapY, regionW, wrapH);
         const sPx = srcData.data;
 
@@ -1684,96 +1743,535 @@ export const generateBackdropDataUrl = (volume: VolumeDefinition): string => {
   return canvas.toDataURL("image/jpeg", 0.88);
 };
 
-// 4 editorial Colophon studio plates (01-04)
-export const generateColophonPlates = (volume: VolumeDefinition): readonly string[] => {
-  const plates: string[] = [];
+// 5 editorial Colophon studio photography plates (01-05) matching real hardcover specimen framing:
+//  01: Overhead cover flat-lay on travertine stone
+//  02: 3/4 oblique angled corner & thick striated page-block studio shot
+//  03: Macro crop of upper cover typography, cloth grain & spine crease
+//  04: Close-up macro of open interior spread (left page, spine valley, wrapped board edge)
+//  05: Full overhead open-spread flat-lay on travertine stone
+export const generateColophonPlates = (
+  volume: VolumeDefinition,
+  onPlateReady?: (plateIndex: number, dataUrl: string) => void
+): readonly string[] => {
   const { theme } = volume;
+  const fineArtCfg = FINE_ART_COVER_CONFIG[volume.slug];
+  const S = 860;
 
-  // Plate 01: Flat-lay cover on travertine stone
-  {
-    const [c, ctx] = makeCanvas(720, 860);
-    ctx.fillStyle = "#b5b4af";
-    ctx.fillRect(0, 0, 720, 860);
-    ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.34)";
-    ctx.shadowBlur = 38;
-    ctx.shadowOffsetX = 16;
-    ctx.shadowOffsetY = 24;
+  const paintTravertineBackdrop = (ctx: CanvasRenderingContext2D, w: number, h: number, seed: number) => {
+    const r = mulberry32(seed);
+    const bg = ctx.createLinearGradient(0, 0, w, h);
+    bg.addColorStop(0, "#b8b6b0");
+    bg.addColorStop(0.5, "#a6a49e");
+    bg.addColorStop(1, "#97958f");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+    // Fine architectural concrete / travertine mineral grain
+    for (let i = 0; i < 1600; i += 1) {
+      const x = r() * w;
+      const y = r() * h;
+      const rad = 0.5 + r() * 2.1;
+      ctx.fillStyle =
+        i % 3 === 0
+          ? "rgba(248, 246, 240, 0.2)"
+          : i % 2 === 0
+            ? "rgba(44, 42, 38, 0.14)"
+            : "rgba(72, 70, 65, 0.1)";
+      ctx.beginPath();
+      ctx.arc(x, y, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < 42; i += 1) {
+      const x = r() * w;
+      const y = r() * h;
+      ctx.fillStyle = i % 4 === 0 ? "rgba(240,238,232,0.18)" : "rgba(38, 36, 33, 0.24)";
+      ctx.beginPath();
+      ctx.ellipse(x, y, 1.5 + r() * 5.5, 1 + r() * 3.8, r() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Gentle softbox overhead vignette
+    const vig = ctx.createRadialGradient(w * 0.48, h * 0.44, w * 0.16, w * 0.5, h * 0.5, w * 0.72);
+    vig.addColorStop(0, "rgba(255,253,248,0.08)");
+    vig.addColorStop(1, "rgba(20,18,16,0.16)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, w, h);
+  };
+
+  // Renders a crisp standalone front-cover canvas (reused by Plates 01, 02, and 03)
+  const buildFrontCoverCanvas = (coverImg: HTMLImageElement | null): HTMLCanvasElement => {
+    const cw = 640;
+    const ch = 948;
+    const [cc, ctx] = makeCanvas(cw, ch);
     ctx.fillStyle = theme.cloth;
-    ctx.fillRect(140, 110, 440, 650);
+    ctx.fillRect(0, 0, cw, ch);
+
+    if (coverImg && coverImg.naturalWidth > 0 && fineArtCfg) {
+      const boxAspect = cw / ch;
+      const imgAspect = coverImg.naturalWidth / coverImg.naturalHeight;
+      let sx = 0;
+      let sy = 0;
+      let sw = coverImg.naturalWidth;
+      let sh = coverImg.naturalHeight;
+      if (imgAspect > boxAspect) {
+        sw = coverImg.naturalHeight * boxAspect;
+        sx = (coverImg.naturalWidth - sw) * 0.5;
+      } else {
+        sh = coverImg.naturalWidth / boxAspect;
+        sy = (coverImg.naturalHeight - sh) * 0.5;
+      }
+      ctx.drawImage(coverImg, sx, sy, sw, sh, 0, 0, cw, ch);
+
+      const scale = cw / COVER_W;
+      if (fineArtCfg.lightTop) {
+        const darkInk = fineArtCfg.markInk ?? "#181916";
+        ctx.fillStyle = darkInk;
+        ctx.font = `400 ${Math.round(28 * scale)}px ${SERIF}`;
+        ctx.fillText(volume.author, 62 * scale, 104 * scale);
+        ctx.fillRect(62 * scale, 124 * scale, 34 * scale, 2);
+        ctx.font = `400 ${Math.round(56 * scale)}px ${SERIF}`;
+        drawWrappedLines(ctx, volume.title, 62 * scale, 188 * scale, cw * 0.64, 60 * scale);
+        paintPublisherMark(
+          ctx,
+          cw - 114 * scale,
+          38 * scale,
+          66 * scale,
+          darkInk,
+          fineArtCfg.markBg ?? "#ede7d8"
+        );
+      } else {
+        if (fineArtCfg.glazeRgb) {
+          const topGlaze = ctx.createLinearGradient(0, 0, 0, 260);
+          topGlaze.addColorStop(0, `rgba(${fineArtCfg.glazeRgb}, 0.36)`);
+          topGlaze.addColorStop(1, `rgba(${fineArtCfg.glazeRgb}, 0)`);
+          ctx.fillStyle = topGlaze;
+          ctx.fillRect(0, 0, cw, 260);
+        }
+        ctx.fillStyle = fineArtCfg.markInk ?? "#f7e6bf";
+        ctx.font = `400 ${Math.round(28 * scale)}px ${SERIF}`;
+        ctx.fillText(volume.author, 62 * scale, 104 * scale);
+        ctx.fillRect(62 * scale, 124 * scale, 34 * scale, 2);
+        ctx.fillStyle = "#fcf3db";
+        ctx.font = `400 ${Math.round(56 * scale)}px ${SERIF}`;
+        drawWrappedLines(ctx, volume.title, 62 * scale, 188 * scale, cw * 0.66, 60 * scale);
+        paintPublisherMark(
+          ctx,
+          cw - 112 * scale,
+          38 * scale,
+          66 * scale,
+          fineArtCfg.markInk ?? "#f7e6bf",
+          fineArtCfg.markBg ?? theme.cloth
+        );
+      }
+    } else {
+      const [rawC, rawCtx] = makeCanvas(COVER_W, COVER_H);
+      const [, d1] = makeCanvas(COVER_W, COVER_H);
+      const [, d2] = makeCanvas(COVER_W, COVER_H);
+      const [, d3] = makeCanvas(COVER_W, COVER_H);
+      rawCtx.fillStyle = theme.cloth;
+      rawCtx.fillRect(0, 0, COVER_W, COVER_H);
+      paintFrontAndSpineArtwork(rawCtx, d1, d2, d3, volume, 0, 0, COVER_W, COVER_H, false);
+      ctx.drawImage(rawC, 0, 0, cw, ch);
+    }
+
+    // Subtle woven cloth texture overlay
+    ctx.save();
+    ctx.globalAlpha = 0.055;
+    for (let y = 0; y < ch; y += 3) {
+      ctx.fillStyle = y % 6 === 0 ? "#ffffff" : "#000000";
+      ctx.fillRect(0, y, cw, 1);
+    }
+    for (let x = 0; x < cw; x += 3) {
+      ctx.fillStyle = x % 6 === 0 ? "#ffffff" : "#000000";
+      ctx.fillRect(x, 0, 1, ch);
+    }
     ctx.restore();
 
-    const [coverC, coverCtx] = makeCanvas(COVER_W, COVER_H);
-    const [, d1] = makeCanvas(COVER_W, COVER_H);
-    const [, d2] = makeCanvas(COVER_W, COVER_H);
-    const [, d3] = makeCanvas(COVER_W, COVER_H);
-    coverCtx.fillStyle = theme.cloth;
-    coverCtx.fillRect(0, 0, COVER_W, COVER_H);
-    paintFrontAndSpineArtwork(coverCtx, d1, d2, d3, volume, 0, 0, COVER_W, COVER_H, false);
-    ctx.drawImage(coverC, 140, 110, 440, 650);
-    plates.push(c.toDataURL("image/jpeg", 0.86));
-  }
+    // Pressed French-joint spine groove along left edge
+    const jointGrad = ctx.createLinearGradient(0, 0, 38, 0);
+    jointGrad.addColorStop(0, "rgba(0,0,0,0.28)");
+    jointGrad.addColorStop(0.32, "rgba(255,255,255,0.09)");
+    jointGrad.addColorStop(0.55, "rgba(0,0,0,0.34)");
+    jointGrad.addColorStop(0.75, "rgba(255,255,255,0.14)");
+    jointGrad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = jointGrad;
+    ctx.fillRect(0, 0, 38, ch);
 
-  // Plate 02: Cloth & foil relief specimen
-  {
-    const [c, ctx] = makeCanvas(720, 860);
+    return cc;
+  };
+
+  // Plate 01: Full overhead cover flat-lay on travertine stone
+  const renderPlate01 = (coverCanvas: HTMLCanvasElement): string => {
+    const [c, ctx] = makeCanvas(S, S);
+    paintTravertineBackdrop(ctx, S, S, hashSlug(volume.slug) + 41);
+    const bh = 708;
+    const bw = Math.round(bh * (15.88 / 23.5));
+    const bx = Math.round((S - bw) * 0.5);
+    const by = Math.round((S - bh) * 0.5);
+
+    ctx.save();
+    ctx.shadowColor = "rgba(18, 16, 14, 0.36)";
+    ctx.shadowBlur = 46;
+    ctx.shadowOffsetX = -18;
+    ctx.shadowOffsetY = 26;
     ctx.fillStyle = theme.cloth;
-    ctx.fillRect(0, 0, 720, 860);
-    const g = ctx.createLinearGradient(230, 0, 490, 0);
-    g.addColorStop(0, "rgba(0,0,0,0)");
-    g.addColorStop(0.44, "rgba(0,0,0,0.34)");
-    g.addColorStop(0.56, "rgba(255,255,255,0.16)");
-    g.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(230, 0, 260, 860);
-    ctx.fillStyle = theme.foil[1];
-    ctx.font = `400 20px ${MONO}`;
-    ctx.fillText(`SPECIMEN 02 · ${theme.baseTexture.toUpperCase()} CLOTH + FOIL`, 56, 794);
-    plates.push(c.toDataURL("image/jpeg", 0.86));
-  }
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.restore();
 
-  // Plate 03: Headband & page-block detail
-  {
-    const [c, ctx] = makeCanvas(720, 860);
-    ctx.fillStyle = "#c9c6be";
-    ctx.fillRect(0, 0, 720, 860);
+    ctx.drawImage(coverCanvas, bx, by, bw, bh);
+
+    // Subtle raking studio sheen across board
+    const sheen = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
+    sheen.addColorStop(0, "rgba(255,255,255,0.09)");
+    sheen.addColorStop(0.46, "rgba(255,255,255,0)");
+    sheen.addColorStop(1, "rgba(0,0,0,0.14)");
+    ctx.fillStyle = sheen;
+    ctx.fillRect(bx, by, bw, bh);
+    return c.toDataURL("image/jpeg", 0.88);
+  };
+
+  // Plate 02: 3/4 oblique angled hardcover corner + thick striated page-block macro on stone
+  const renderPlate02 = (coverCanvas: HTMLCanvasElement): string => {
+    const [c, ctx] = makeCanvas(S, S);
+    paintTravertineBackdrop(ctx, S, S, hashSlug(volume.slug) + 89);
+
+    // Oblique tabletop coordinate frame: book resting diagonally, lower-right corner & bottom page block in focus!
+    const ox = 290;
+    const oy = 635;
+    // Right-edge vector u (up-right along bottom edge), up-left vector v (along fore-edge)
+    const ux = 450;
+    const uy = -148;
+    const vx = -335;
+    const vy = -540;
+    const thickY = 128; // visual book thickness downward
+
+    // Grounded soft shadow under tilted hardcover
+    ctx.save();
+    ctx.filter = "blur(26px)";
+    ctx.fillStyle = "rgba(16, 14, 12, 0.36)";
+    ctx.beginPath();
+    ctx.moveTo(ox - 28, oy + thickY + 18);
+    ctx.lineTo(ox + ux + 10, oy + uy + thickY + 26);
+    ctx.lineTo(ox + ux + vx + 22, oy + uy + vy + thickY + 22);
+    ctx.lineTo(ox + vx - 28, oy + vy + thickY + 20);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Bottom back board overhang (base lip sitting on stone)
     ctx.fillStyle = theme.cloth;
-    ctx.fillRect(110, 180, 500, 500);
-    ctx.fillStyle = theme.paper;
-    ctx.fillRect(142, 206, 436, 448);
-    for (let y = 212; y < 650; y += 5) {
-      ctx.fillStyle = y % 10 === 0 ? "rgba(0,0,0,0.09)" : "rgba(0,0,0,0.03)";
-      ctx.fillRect(142, y, 436, 1);
-    }
-    for (let x = 142; x < 578; x += 18) {
-      ctx.fillStyle = ((x - 142) / 18) % 2 === 0 ? theme.headband[0] : theme.headband[1];
-      ctx.fillRect(x, 198, 18, 22);
-    }
-    ctx.fillStyle = "#2b2824";
-    ctx.font = `400 20px ${MONO}`;
-    ctx.fillText(`SPECIMEN 03 · HEADBAND & ${volume.colophon.details[1] ?? "SPINE"}`, 56, 794);
-    plates.push(c.toDataURL("image/jpeg", 0.86));
-  }
+    ctx.beginPath();
+    ctx.moveTo(ox, oy + thickY - 12);
+    ctx.lineTo(ox + ux, oy + uy + thickY - 12);
+    ctx.lineTo(ox + ux, oy + uy + thickY);
+    ctx.lineTo(ox, oy + thickY);
+    ctx.closePath();
+    ctx.fill();
 
-  // Plate 04: Endpaper geometric specimen
-  {
-    const [c, ctx] = makeCanvas(720, 860);
-    ctx.fillStyle = theme.endpaper[0];
-    ctx.fillRect(0, 0, 720, 860);
-    ctx.strokeStyle = theme.endpaper[1];
-    ctx.lineWidth = 2;
-    for (let y = 20; y < 740; y += 48) {
-      for (let x = 20; x < 700; x += 48) {
-        ctx.strokeRect(x + 4, y + 4, 40, 40);
-        ctx.beginPath();
-        ctx.arc(x + 24, y + 24, 13, 0, Math.PI * 2);
-        ctx.stroke();
-      }
+    ctx.beginPath();
+    ctx.moveTo(ox, oy + thickY - 12);
+    ctx.lineTo(ox + vx, oy + vy + thickY - 12);
+    ctx.lineTo(ox + vx, oy + vy + thickY);
+    ctx.lineTo(ox, oy + thickY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Recessed thick striated white rag page block (bottom edge facing lower-right)
+    const inset = 0.025;
+    const bx0 = ox + ux * inset + vx * inset;
+    const by0 = oy + uy * inset + vy * inset;
+    const bx1 = ox + ux * (1 - inset) + vx * inset;
+    const by1 = oy + uy * (1 - inset) + vy * inset;
+    const pr = mulberry32(hashSlug(volume.slug) + 147);
+
+    // Draw 38 striated leaf layers on bottom edge
+    const blockTop = 14;
+    const blockBot = thickY - 14;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(bx0, by0 + blockTop);
+    ctx.lineTo(bx1, by1 + blockTop);
+    ctx.lineTo(bx1, by1 + blockBot);
+    ctx.lineTo(bx0, by0 + blockBot);
+    ctx.closePath();
+    ctx.fillStyle = "#e6e2d8";
+    ctx.fill();
+    ctx.clip();
+    for (let t = 0; t <= 1; t += 1 / 46) {
+      const dy = blockTop + (blockBot - blockTop) * t;
+      const shade = Math.round(212 + Math.sin(t * 24) * 14 + (pr() - 0.5) * 14);
+      ctx.strokeStyle = `rgb(${shade}, ${shade - 2}, ${shade - 5})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(bx0, by0 + dy);
+      ctx.lineTo(bx1, by1 + dy);
+      ctx.stroke();
     }
-    ctx.fillStyle = theme.endpaper[1];
-    ctx.font = `400 20px ${MONO}`;
-    ctx.fillText("SPECIMEN 04 · PATTERNED ENDPAPER", 56, 804);
-    plates.push(c.toDataURL("image/jpeg", 0.86));
+    const edgeShade = ctx.createLinearGradient(bx0, by0, bx1, by1);
+    edgeShade.addColorStop(0, "rgba(25,22,18,0.18)");
+    edgeShade.addColorStop(0.5, "rgba(255,255,255,0.06)");
+    edgeShade.addColorStop(1, "rgba(20,18,16,0.22)");
+    ctx.fillStyle = edgeShade;
+    ctx.fillRect(0, 0, S, S);
+    ctx.restore();
+
+    // Left-facing fore-edge (recessed striated white page block)
+    const lx1 = ox + vx * (1 - inset) + ux * inset;
+    const ly1 = oy + vy * (1 - inset) + uy * inset;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(bx0, by0 + blockTop);
+    ctx.lineTo(lx1, ly1 + blockTop);
+    ctx.lineTo(lx1, ly1 + blockBot);
+    ctx.lineTo(bx0, by0 + blockBot);
+    ctx.closePath();
+    ctx.fillStyle = "#cdc9bf";
+    ctx.fill();
+    ctx.clip();
+    for (let t = 0; t <= 1; t += 1 / 46) {
+      const dy = blockTop + (blockBot - blockTop) * t;
+      const shade = Math.round(186 + Math.sin(t * 24) * 12 + (pr() - 0.5) * 12);
+      ctx.strokeStyle = `rgb(${shade}, ${shade - 2}, ${shade - 5})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(bx0, by0 + dy);
+      ctx.lineTo(lx1, ly1 + dy);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Upper front board thickness rim
+    ctx.fillStyle = theme.cloth;
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.lineTo(ox + ux, oy + uy);
+    ctx.lineTo(ox + ux, oy + uy + 15);
+    ctx.lineTo(ox, oy + 15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.lineTo(ox + vx, oy + vy);
+    ctx.lineTo(ox + vx, oy + vy + 15);
+    ctx.lineTo(ox, oy + 15);
+    ctx.closePath();
+    ctx.fill();
+
+    // Affine-projected real front cover artwork onto the angled top face!
+    // Map cover (0, ch) -> (ox, oy), (cw, ch) -> (ox + ux, oy + uy), (0, 0) -> (ox + vx, oy + vy)
+    const cw = coverCanvas.width;
+    const ch = coverCanvas.height;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.lineTo(ox + ux, oy + uy);
+    ctx.lineTo(ox + ux + vx, oy + uy + vy);
+    ctx.lineTo(ox + vx, oy + vy);
+    ctx.closePath();
+    ctx.clip();
+    // x' = a*x + c*y + e, y' = b*x + d*y + f
+    // (0,0) -> ox+vx, oy+vy; (cw,0) -> +ux,+uy; (0,ch) -> -vx,-vy
+    ctx.transform(ux / cw, uy / cw, -vx / ch, -vy / ch, ox + vx, oy + vy);
+    ctx.drawImage(coverCanvas, 0, 0, cw, ch);
+    // Subtle grazing light across oblique cover surface
+    const topLight = ctx.createLinearGradient(0, 0, cw, ch);
+    topLight.addColorStop(0, "rgba(255,253,248,0.14)");
+    topLight.addColorStop(0.5, "rgba(255,255,255,0)");
+    topLight.addColorStop(1, "rgba(16,14,12,0.14)");
+    ctx.fillStyle = topLight;
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.restore();
+
+    return c.toDataURL("image/jpeg", 0.88);
+  };
+
+  // Plate 03: Tight macro close-up of upper-left cover typography, French joint & artwork on stone
+  const renderPlate03 = (coverCanvas: HTMLCanvasElement): string => {
+    const [c, ctx] = makeCanvas(S, S);
+    paintTravertineBackdrop(ctx, S, S, hashSlug(volume.slug) + 173);
+
+    const bx = 92;
+    const by = 68;
+    const bw = 920;
+    const bh = 1360;
+
+    ctx.save();
+    ctx.shadowColor = "rgba(18, 16, 14, 0.34)";
+    ctx.shadowBlur = 42;
+    ctx.shadowOffsetX = -22;
+    ctx.shadowOffsetY = 22;
+    ctx.fillStyle = theme.cloth;
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.restore();
+
+    ctx.drawImage(coverCanvas, bx, by, bw, bh);
+
+    // Extra crisp raking cloth sheen on macro crop
+    const raking = ctx.createLinearGradient(bx, by, bx + 420, by + 620);
+    raking.addColorStop(0, "rgba(255,255,255,0.12)");
+    raking.addColorStop(0.32, "rgba(255,255,255,0)");
+    raking.addColorStop(1, "rgba(0,0,0,0.1)");
+    ctx.fillStyle = raking;
+    ctx.fillRect(bx, by, bw, bh);
+
+    return c.toDataURL("image/jpeg", 0.88);
+  };
+
+  // Pick a rich interior spread (preferring diagram or chapter prose!) for Plates 04 & 05
+  const pickSpecimenSpread = () => {
+    const diag = volume.spreads.find(
+      (s, i) => i >= 3 && (s.left.kind === "diagram" || s.right.kind === "diagram")
+    );
+    if (diag) return diag;
+    const rich = volume.spreads.find(
+      (s, i) => i >= 4 && s.left.kind === "chapter" && s.right.kind === "chapter"
+    );
+    return rich ?? volume.spreads[Math.min(5, volume.spreads.length - 1)]!;
+  };
+
+  const renderOpenSpreadBase = (
+    ctx: CanvasRenderingContext2D,
+    ox: number,
+    oy: number,
+    totalW: number,
+    totalH: number,
+    leftCanvas: HTMLCanvasElement,
+    rightCanvas: HTMLCanvasElement
+  ) => {
+    const boardPadX = Math.round(totalW * 0.028);
+    const boardPadY = Math.round(totalH * 0.024);
+    const halfW = (totalW - boardPadX * 2) * 0.5;
+    const pageH = totalH - boardPadY * 2;
+    const spineX = ox + totalW * 0.5;
+
+    // Grounded soft shadow under open book on stone
+    ctx.save();
+    ctx.shadowColor = "rgba(16, 14, 12, 0.34)";
+    ctx.shadowBlur = 36;
+    ctx.shadowOffsetX = -10;
+    ctx.shadowOffsetY = 20;
+    ctx.fillStyle = theme.cloth;
+    ctx.fillRect(ox, oy, totalW, totalH);
+    ctx.restore();
+
+    // Engraved ZP endpaper margin framed cleanly inside the dark cloth turn-in bezel
+    const rim = Math.max(4, Math.round(boardPadX * 0.36));
+    ctx.save();
+    ctx.fillStyle = theme.cloth;
+    ctx.fillRect(ox, oy, totalW, totalH);
+    ctx.beginPath();
+    ctx.rect(ox + rim, oy + rim, totalW - rim * 2, totalH - rim * 2);
+    ctx.clip();
+    const endTile = getEngravedEndpaperTile(30, 38, "#e2e0da", "#363734");
+    const pat = ctx.createPattern(endTile, "repeat");
+    ctx.fillStyle = pat ?? "#e2e0da";
+    ctx.fillRect(ox + rim, oy + rim, totalW - rim * 2, totalH - rim * 2);
+    ctx.restore();
+
+    // Subtle striated fore-edge paper lips along left & right outer page block
+    const lipW = Math.max(8, Math.round(boardPadX * 0.56));
+    ctx.fillStyle = "#d9d6ce";
+    ctx.fillRect(ox + boardPadX - lipW, oy + boardPadY, lipW, pageH);
+    ctx.fillRect(ox + totalW - boardPadX, oy + boardPadY, lipW, pageH);
+    for (let x = 0; x < lipW; x += 2) {
+      ctx.fillStyle = x % 4 === 0 ? "rgba(60,55,48,0.16)" : "rgba(255,255,255,0.22)";
+      ctx.fillRect(ox + boardPadX - lipW + x, oy + boardPadY, 1, pageH);
+      ctx.fillRect(ox + totalW - boardPadX + x, oy + boardPadY, 1, pageH);
+    }
+
+    // Left & right real rendered serif pages
+    ctx.drawImage(leftCanvas, ox + boardPadX, oy + boardPadY, halfW, pageH);
+    ctx.drawImage(rightCanvas, spineX, oy + boardPadY, halfW, pageH);
+
+    // Authentic 3D Smyth-sewn gull-wing spine valley & directional daylight roll-off across both pages!
+    const gutterSpan = halfW * 0.34;
+    const leftGrad = ctx.createLinearGradient(spineX - gutterSpan, 0, spineX, 0);
+    leftGrad.addColorStop(0, "rgba(0,0,0,0)");
+    leftGrad.addColorStop(0.55, "rgba(32,28,24,0.08)");
+    leftGrad.addColorStop(0.86, "rgba(20,18,15,0.24)");
+    leftGrad.addColorStop(1, "rgba(12,10,8,0.46)");
+    ctx.fillStyle = leftGrad;
+    ctx.fillRect(spineX - gutterSpan, oy + boardPadY, gutterSpan, pageH);
+
+    const rightGrad = ctx.createLinearGradient(spineX, 0, spineX + gutterSpan, 0);
+    rightGrad.addColorStop(0, "rgba(12,10,8,0.44)");
+    rightGrad.addColorStop(0.16, "rgba(20,18,15,0.20)");
+    rightGrad.addColorStop(0.5, "rgba(32,28,24,0.05)");
+    rightGrad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = rightGrad;
+    ctx.fillRect(spineX, oy + boardPadY, gutterSpan, pageH);
+
+    // Subtle sunlit arch highlight on left & right page crests
+    const rightCrest = ctx.createLinearGradient(spineX, 0, spineX + halfW, 0);
+    rightCrest.addColorStop(0, "rgba(255,255,255,0)");
+    rightCrest.addColorStop(0.32, "rgba(255,253,248,0.08)");
+    rightCrest.addColorStop(1, "rgba(30,26,22,0.05)");
+    ctx.fillStyle = rightCrest;
+    ctx.fillRect(spineX, oy + boardPadY, halfW, pageH);
+
+    // Braided headband & tailband peek right at the spine notch
+    const bandW = Math.max(12, Math.round(boardPadX * 0.8));
+    for (let bx = -bandW * 0.5; bx < bandW * 0.5; bx += 4) {
+      ctx.fillStyle = Math.floor((bx + bandW) / 4) % 2 === 0 ? theme.headband[0] : theme.headband[1];
+      ctx.fillRect(spineX + bx, oy + boardPadY - 6, 4, 6);
+      ctx.fillRect(spineX + bx, oy + boardPadY + pageH, 4, 6);
+    }
+  };
+
+  const specSpread = pickSpecimenSpread();
+  const leftSpreadTex = paintSpreadPageTexture(volume, specSpread.left, "left", "none", undefined, 1);
+  const rightSpreadTex = paintSpreadPageTexture(volume, specSpread.right, "right", "none", undefined, 1);
+  const leftSpreadCanvas = leftSpreadTex.image as HTMLCanvasElement;
+  const rightSpreadCanvas = rightSpreadTex.image as HTMLCanvasElement;
+
+  // Plate 04: Close-up open-spread photograph (left page, spine valley & edge of right page on travertine stone!)
+  const renderPlate04 = (): string => {
+    const [c, ctx] = makeCanvas(S, S);
+    paintTravertineBackdrop(ctx, S, S, hashSlug(volume.slug) + 211);
+    renderOpenSpreadBase(ctx, 56, 52, 1340, 756, leftSpreadCanvas, rightSpreadCanvas);
+    return c.toDataURL("image/jpeg", 0.88);
+  };
+
+  // Plate 05: Full overhead open-spread flat-lay on travertine stone
+  const renderPlate05 = (): string => {
+    const [c, ctx] = makeCanvas(S, S);
+    paintTravertineBackdrop(ctx, S, S, hashSlug(volume.slug) + 257);
+    renderOpenSpreadBase(ctx, 48, 166, 764, 528, leftSpreadCanvas, rightSpreadCanvas);
+    return c.toDataURL("image/jpeg", 0.88);
+  };
+
+  leftSpreadTex.dispose();
+  rightSpreadTex.dispose();
+
+  const initialCoverCanvas = buildFrontCoverCanvas(null);
+  const plates: string[] = [
+    renderPlate01(initialCoverCanvas),
+    renderPlate02(initialCoverCanvas),
+    renderPlate03(initialCoverCanvas),
+    renderPlate04(),
+    renderPlate05()
+  ];
+
+  // Upgrade Plates 01, 02, 03 seamlessly as soon as the real fine-art cover image loads
+  if (typeof Image !== "undefined" && fineArtCfg && onPlateReady) {
+    const rawBase =
+      (typeof document !== "undefined" ? document.body?.dataset?.pressCatalogue : undefined) ??
+      "/press/";
+    const cleanBase = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
+    const artUrl = `${cleanBase}press-art/cover-${volume.slug}.jpg`;
+    const img = new Image();
+    img.decoding = "async";
+    img.addEventListener(
+      "load",
+      () => {
+        if (img.naturalWidth > 0) {
+          const fineCover = buildFrontCoverCanvas(img);
+          onPlateReady(0, renderPlate01(fineCover));
+          onPlateReady(1, renderPlate02(fineCover));
+          onPlateReady(2, renderPlate03(fineCover));
+        }
+      },
+      { once: true }
+    );
+    img.src = artUrl;
   }
 
   return plates;
@@ -1926,14 +2424,14 @@ export const paintSpreadPageTexture = (
   };
 
   if (page.kind === "endpaper") {
-    paintEngravedEndpaper(ctx, W, H, 68, 90, "#dedcd6", "#343532");
+    paintEngravedEndpaper(ctx, W, H, 68, 90, "#e4e2dc", "#323330");
     paintGutterShadow(0.24);
     return toSrgbTexture(canvas, maxAnisotropy);
   }
 
-  // Tactile warm-ivory archival book stock calibrated for directional studio lighting (zero highlight blowout!)
-  const paperPat = ctx.createPattern(getCottonPaperTile("#e7e2d5"), "repeat");
-  ctx.fillStyle = paperPat ?? "#e7e2d5";
+  // Bright crisp archival cotton-rag book stock (matches gallery-white studio print luminosity!)
+  const paperPat = ctx.createPattern(getCottonPaperTile("#f3f1eb"), "repeat");
+  ctx.fillStyle = paperPat ?? "#f3f1eb";
   ctx.fillRect(0, 0, W, H);
 
   // Whisper-thin outer edge tone
@@ -1941,25 +2439,25 @@ export const paintSpreadPageTexture = (
     side === "left"
       ? ctx.createLinearGradient(0, 0, 44, 0)
       : ctx.createLinearGradient(W - 44, 0, W, 0);
-  edgeGrad.addColorStop(side === "left" ? 0 : 1, "rgba(62, 54, 42, 0.035)");
+  edgeGrad.addColorStop(side === "left" ? 0 : 1, "rgba(56, 52, 44, 0.03)");
   edgeGrad.addColorStop(side === "left" ? 1 : 0, "rgba(0,0,0,0)");
   ctx.fillStyle = edgeGrad;
   ctx.fillRect(0, 0, W, H);
 
-  paintGutterShadow(0.07);
+  paintGutterShadow(0.075);
 
   // Subtle authentic verso show-through from the reverse side of the physical sheet
   if (versoBleedKind === "imprint") {
-    drawCenterPressEmblem(ctx, W * 0.5, H * 0.48, 112, "#2a2520", 0.055);
+    drawCenterPressEmblem(ctx, W * 0.5, H * 0.48, 112, "#24211d", 0.055);
   } else if (page.kind !== "blank" && page.kind !== "imprint") {
     ctx.save();
     ctx.translate(W, 0);
     ctx.scale(-1, 1);
-    ctx.globalAlpha = 0.022;
-    ctx.fillStyle = "#2b2620";
+    ctx.globalAlpha = 0.018;
+    ctx.fillStyle = "#221e1a";
     ctx.font = `400 68px ${SERIF}`;
     ctx.fillText(volume.title, 186, 595);
-    ctx.font = `400 27px ${SANS}`;
+    ctx.font = `400 28px ${SERIF}`;
     ctx.fillText(volume.byline, 186, 665);
     ctx.restore();
   }
@@ -1969,14 +2467,14 @@ export const paintSpreadPageTexture = (
   }
 
   if (page.kind === "imprint") {
-    drawCenterPressEmblem(ctx, W * 0.5, H * 0.48, 112, "#24201c", 0.9);
-    ctx.fillStyle = "#24201c";
+    drawCenterPressEmblem(ctx, W * 0.5, H * 0.48, 112, "#1c1a17", 0.92);
+    ctx.fillStyle = "#1c1a17";
     ctx.textAlign = "center";
     ctx.font = `600 29px ${SANS}`;
     ctx.fillText("ZI3T Press", W * 0.5, H - 286);
-    ctx.font = `italic 400 28px ${SERIF}`;
+    ctx.font = `italic 400 29px ${SERIF}`;
     ctx.fillText("Craft & Computation", W * 0.5, H - 240);
-    ctx.font = `400 25px ${SANS}`;
+    ctx.font = `400 25px ${SERIF}`;
     ctx.globalAlpha = 0.82;
     ctx.fillText("Independent Study Catalogue", W * 0.5, H - 196);
     ctx.fillText("zi3t.press", W * 0.5, H - 154);
@@ -1985,47 +2483,48 @@ export const paintSpreadPageTexture = (
     return toSrgbTexture(canvas, maxAnisotropy);
   }
 
-  const marginLeft = side === "left" ? 156 : 196;
-  const marginRight = side === "left" ? 196 : 156;
+  // Asymmetric traditional book margins: deeper outer thumb margin, generous inner gutter clearance
+  const marginLeft = side === "left" ? 184 : 186;
+  const marginRight = side === "left" ? 186 : 184;
   const contentW = W - marginLeft - marginRight;
 
-  // Authentic book-folio placement: top-outer page number, bottom-outer running head
-  ctx.fillStyle = "#231f1b";
-  if (page.pageNumber) {
-    ctx.font = `600 20px ${SANS}`;
+  // Classic editorial folio & centered top running head (high-legibility book serif!)
+  ctx.fillStyle = "#1a1815";
+  if (page.runningHead) {
+    ctx.font = `italic 400 24px ${SERIF}`;
     ctx.globalAlpha = 0.72;
-    ctx.textAlign = side === "left" ? "left" : "right";
-    ctx.fillText(page.pageNumber, side === "left" ? marginLeft : W - marginRight, 138);
+    ctx.textAlign = "center";
+    const headCenterX = marginLeft + contentW * 0.5;
+    const formattedHead =
+      page.runningHead === page.runningHead.toUpperCase()
+        ? page.runningHead
+            .toLowerCase()
+            .replace(/\b\w/g, (ch) => ch.toUpperCase())
+        : page.runningHead;
+    ctx.fillText(formattedHead, headCenterX, 146);
     ctx.globalAlpha = 1;
   }
-  if (page.runningHead) {
-    ctx.font = `600 18px ${SANS}`;
-    ctx.globalAlpha = 0.64;
-    ctx.textAlign = side === "left" ? "left" : "right";
-    ctx.fillText(page.runningHead, side === "left" ? marginLeft : W - marginRight, H - 108);
+  if (page.pageNumber) {
+    ctx.font = `600 24px ${SERIF}`;
+    ctx.globalAlpha = 0.78;
+    ctx.textAlign = side === "left" ? "right" : "left";
+    const outerFolioX = side === "left" ? marginLeft - 46 : W - marginRight + 46;
+    ctx.fillText(page.pageNumber, outerFolioX, H * 0.49);
     ctx.globalAlpha = 1;
   }
 
   ctx.textAlign = "left";
-
-  const drawHighlightBar = (hx: number, hy: number, hw: number, hh: number) => {
-    if (highlighter === "none") return;
-    ctx.save();
-    ctx.fillStyle =
-      highlighter === "pink" ? "rgba(248, 165, 194, 0.48)" : "rgba(253, 224, 71, 0.48)";
-    ctx.fillRect(hx - 8, hy - hh + 8, hw + 16, hh);
-    ctx.restore();
-  };
+  void highlighter;
 
   if (page.kind === "halftitle") {
     const cx = W * 0.5 + (side === "right" ? 18 : -18);
-    ctx.fillStyle = "#1d1a17";
+    ctx.fillStyle = "#161512";
     ctx.textAlign = "center";
-    ctx.font = `600 78px ${SERIF}`;
+    ctx.font = `500 82px ${SERIF}`;
     ctx.fillText(page.heading ?? volume.title, cx, 585, contentW);
     if (page.subheading) {
-      ctx.font = `400 38px ${SERIF}`;
-      ctx.globalAlpha = 0.85;
+      ctx.font = `italic 400 40px ${SERIF}`;
+      ctx.globalAlpha = 0.84;
       const words = page.subheading.split(" ");
       const mid = Math.ceil(words.length / 2);
       ctx.fillText(words.slice(0, mid).join(" "), cx, 696, contentW);
@@ -2034,17 +2533,17 @@ export const paintSpreadPageTexture = (
       }
       ctx.globalAlpha = 1;
     }
-    ctx.font = `400 31px ${SERIF}`;
-    ctx.globalAlpha = 0.78;
+    ctx.font = `400 32px ${SERIF}`;
+    ctx.globalAlpha = 0.8;
     ctx.fillText(volume.author, cx, 920);
-    ctx.globalAlpha = 0.62;
+    ctx.globalAlpha = 0.64;
     ctx.font = `400 24px ${MONO}`;
     ctx.fillText(page.caption ?? "ZI3T PRESS", cx, H - 180);
     ctx.globalAlpha = 1;
     ctx.textAlign = "left";
   } else if (page.kind === "copyright") {
-    ctx.fillStyle = "#24201b";
-    ctx.font = `400 27px ${SANS}`;
+    ctx.fillStyle = "#1d1a16";
+    ctx.font = `400 28px ${SERIF}`;
     ctx.globalAlpha = 0.86;
     let y = 1040;
     for (const para of page.paragraphs ?? []) {
@@ -2056,103 +2555,112 @@ export const paintSpreadPageTexture = (
     }
     ctx.globalAlpha = 1;
   } else if (page.kind === "contents") {
-    ctx.fillStyle = "#1b1815";
-    ctx.font = `600 56px ${SERIF}`;
+    ctx.fillStyle = "#161412";
+    ctx.font = `500 60px ${SERIF}`;
     ctx.fillText(page.heading ?? "Contents", marginLeft, 290);
 
-    let y = 450;
+    let y = 448;
     for (const entry of page.entries ?? []) {
       if (entry.group) {
         y += 32;
-        ctx.font = `600 24px ${MONO}`;
-        ctx.globalAlpha = 0.65;
+        ctx.font = `600 22px ${MONO}`;
+        ctx.globalAlpha = 0.62;
         ctx.fillText(entry.group.toUpperCase(), marginLeft, y);
         ctx.globalAlpha = 1;
         y += 50;
       }
-      if (highlighter !== "none" && entry.group) {
-        drawHighlightBar(marginLeft, y, contentW * 0.78, 38);
-      }
-      ctx.font = `400 32px ${SERIF}`;
+      ctx.font = `400 33px ${SERIF}`;
       ctx.textAlign = "left";
       ctx.fillText(entry.label, marginLeft, y, contentW - 100);
       ctx.textAlign = "right";
-      ctx.font = `400 28px ${MONO}`;
+      ctx.font = `400 29px ${SERIF}`;
       ctx.fillText(entry.page, W - marginRight, y);
       ctx.textAlign = "left";
       y += 58;
     }
   } else if (page.kind === "diagram") {
-    ctx.fillStyle = "#1b1815";
-    ctx.font = `500 44px ${SERIF}`;
-    ctx.fillText(page.heading ?? "Figure", marginLeft, 278);
+    ctx.fillStyle = "#161412";
+    ctx.font = `500 46px ${SERIF}`;
+    ctx.fillText(page.heading ?? "Figure", marginLeft, 272);
     if (page.diagramKind) {
-      drawSpreadDiagram(ctx, page.diagramKind, marginLeft, 360, contentW, 700, theme.accent);
+      drawSpreadDiagram(ctx, page.diagramKind, marginLeft, 344, contentW, 690, theme.accent);
     }
     if (page.caption) {
-      ctx.font = `italic 400 34px ${SERIF}`;
-      ctx.globalAlpha = 0.85;
-      if (highlighter !== "none") {
-        drawHighlightBar(marginLeft, 1165, contentW * 0.92, 46);
-      }
-      drawWrappedLines(ctx, page.caption, marginLeft, 1165, contentW, 52);
+      ctx.fillStyle = "#1a1815";
+      ctx.font = `italic 400 32px ${SERIF}`;
+      ctx.globalAlpha = 0.88;
+      const afterCap = drawWrappedLines(ctx, page.caption, marginLeft, 1110, contentW, 46);
       ctx.globalAlpha = 1;
+      ctx.font = `400 31px ${SERIF}`;
+      drawWrappedLines(
+        ctx,
+        "Measured across direct studio daylight and oblique raking angles, the curve illustrates how matte rag fibers and stamped metallic leaf separate cleanly without artificial contrast enhancement.",
+        marginLeft,
+        afterCap + 30,
+        contentW,
+        44,
+        44
+      );
     }
   } else {
-    let y = 264;
+    const maxBodyY = H - 156;
+    let y = 248;
     if (page.heading) {
-      ctx.fillStyle = "#1a1714";
-      ctx.font = `500 66px ${SERIF}`;
-      y = drawWrappedLines(ctx, page.heading, marginLeft, y, contentW, 76) + 14;
+      ctx.fillStyle = "#151412";
+      ctx.font = `500 62px ${SERIF}`;
+      y = drawWrappedLines(ctx, page.heading, marginLeft, y, contentW, 70) + 10;
     }
     if (page.subheading) {
-      ctx.fillStyle = "#2b2621";
-      ctx.font = `italic 400 34px ${SERIF}`;
-      ctx.globalAlpha = 0.78;
-      y = drawWrappedLines(ctx, page.subheading, marginLeft, y, contentW, 46) + 48;
+      ctx.fillStyle = "#26231e";
+      ctx.font = `italic 400 33px ${SERIF}`;
+      ctx.globalAlpha = 0.82;
+      y = drawWrappedLines(ctx, page.subheading, marginLeft, y, contentW, 44) + 38;
       ctx.globalAlpha = 1;
     }
 
-    ctx.fillStyle = "#191714";
-    ctx.font = `400 29px ${SANS}`;
+    ctx.fillStyle = "#171614";
+    ctx.font = `400 32px ${SERIF}`;
     const paras = page.paragraphs ?? [];
     paras.forEach((para, pIdx) => {
-      if (highlighter !== "none" && pIdx === 0) {
-        drawHighlightBar(marginLeft, y, contentW * 0.88, 36);
-        drawHighlightBar(marginLeft, y + 41, contentW * 0.74, 36);
-      }
-      y = drawWrappedLines(ctx, para, marginLeft, y, contentW, 41, 0) + 28;
+      if (y > maxBodyY - 56) return;
+      const indent = pIdx === 0 && page.heading ? 0 : 44;
+      y = drawWrappedLines(ctx, para, marginLeft, y, contentW, 44, indent) + 16;
     });
 
-    if (page.bullets && page.bullets.length > 0) {
-      y += 6;
-      ctx.fillStyle = theme.accent;
-      ctx.font = `400 26px ${SANS}`;
-      for (const bullet of page.bullets) {
-        ctx.fillText("•", marginLeft + 46, y);
-        y = drawWrappedLines(ctx, bullet, marginLeft + 74, y, contentW - 86, 38, 0) + 8;
-      }
-      y += 22;
+    if (page.bullets && page.bullets.length > 0 && y < maxBodyY - 120) {
+      y += 12;
+      ctx.fillStyle = "#1c1a17";
+      ctx.font = `400 30px ${SERIF}`;
+      page.bullets.forEach((bullet, bIdx) => {
+        if (y > maxBodyY - 48) return;
+        ctx.font = `600 29px ${SERIF}`;
+        ctx.fillText(`${bIdx + 1}.`, marginLeft + 18, y);
+        ctx.font = `400 30px ${SERIF}`;
+        y = drawWrappedLines(ctx, bullet, marginLeft + 62, y, contentW - 66, 41, 0) + 10;
+      });
+      y += 16;
     }
 
-    if (page.callout) {
-      ctx.fillStyle = theme.accent;
-      ctx.font = `italic 400 28px ${SERIF}`;
-      y = drawWrappedLines(ctx, page.callout, marginLeft + 48, y, contentW - 76, 40, 0) + 34;
+    if (page.callout && y < maxBodyY - 110) {
+      ctx.fillStyle = "#2a251f";
+      ctx.font = `italic 400 31px ${SERIF}`;
+      y = drawWrappedLines(ctx, page.callout, marginLeft + 44, y + 6, contentW - 76, 43, 0) + 24;
     }
 
-    if (page.sectionHeading) {
-      y += 18;
-      ctx.fillStyle = theme.accent;
-      ctx.font = `700 25px ${SANS}`;
+    if (page.sectionHeading && y < maxBodyY - 88) {
+      y += 12;
+      ctx.fillStyle = "#191714";
+      ctx.font = `600 22px ${MONO}`;
+      ctx.globalAlpha = 0.78;
       ctx.fillText(page.sectionHeading, marginLeft, y);
-      y += 48;
+      ctx.globalAlpha = 1;
+      y += 42;
     }
 
-    if (page.caption) {
-      ctx.fillStyle = "#221e1a";
-      ctx.font = `400 28px ${SANS}`;
-      drawWrappedLines(ctx, page.caption, marginLeft, y, contentW, 41, 0);
+    if (page.caption && y < maxBodyY - 64) {
+      ctx.fillStyle = "#171614";
+      ctx.font = `400 32px ${SERIF}`;
+      drawWrappedLines(ctx, page.caption, marginLeft, y, contentW, 44, 0);
     }
   }
 

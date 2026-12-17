@@ -56,9 +56,9 @@ const BOOK_H = OPEN_BOOK_H;
 const BOOK_W = OPEN_BOOK_W;
 const BOARD_T = OPEN_CASE_R * 2;
 const SQUARE_Y = 0.74;
-const SQUARE_X = 1.44;
+const SQUARE_X = 1.92;
 export const OPEN_PAGE_H = BOOK_H - SQUARE_Y * 2; // 22.20 — reveals crisp 7.4mm patterned pastedown top/bottom
-export const OPEN_PAGE_W = BOOK_W - SQUARE_X; // 14.47 — allows full splayed fore-edge cliff + crisp outer pastedown border
+export const OPEN_PAGE_W = BOOK_W - SQUARE_X; // 13.99 — guarantees crisp visible outer pastedown border beside splayed fore-edge cliff
 const PAGE_H = OPEN_PAGE_H;
 const PAGE_W = OPEN_PAGE_W;
 
@@ -298,9 +298,12 @@ const updateCurvedStackWallsGeometry = (
   const sign = side === "right" ? 1 : -1;
   const halfH = PAGE_H * 0.5;
   const safeDepth = Math.max(0.04, stackDepth);
-  // Natural inextensible fore-edge splay (bottom flat pages extend farther than tall arched top pages)
-  const foreBevel = Math.min(1.22, safeDepth * 0.39) * archScale;
-  const vScale = clamp(safeDepth / 3.0, 0.18, 1.0);
+  // Natural inextensible fore-edge splay clamped strictly inside the outer pastedown border
+  // so a crisp ~4.8mm strip of engraved endpaper ALWAYS remains visible along both outer edges!
+  const outerPastedownX = Math.abs(spineEdgeX) + (OPEN_BOARD_LEN - OPEN_TURN_IN);
+  const maxAllowedSplay = Math.max(0.18, outerPastedownX - 0.52 - PAGE_W);
+  const foreBevel = Math.min(0.88, maxAllowedSplay, safeDepth * 0.35) * archScale;
+  const vScale = clamp(safeDepth / 2.85, 0.24, 1.0);
 
   const cols = STATIC_SEGS_X + 1;
   const rows = WALL_STRATA + 1;
@@ -709,6 +712,16 @@ export class ArticulatedBook {
   private readonly backCoverSpring: HingeSpring = { angle: 0, velocity: 0, stiffness: 88, damping: 8.8 };
 
   private readonly spreadCache = new Map<string, THREE.CanvasTexture>();
+  private readonly highlightStrokes = new Map<
+    string,
+    Array<{ readonly color: "pink" | "yellow"; readonly points: Array<readonly [number, number]> }>
+  >();
+  private activeStroke: {
+    readonly key: string;
+    readonly tex: THREE.CanvasTexture;
+    readonly color: "pink" | "yellow";
+    readonly points: Array<readonly [number, number]>;
+  } | null = null;
   private openProgress = 0;
   private activeSpreadIndex = 0;
   private highlighter: HighlighterColor = "none";
@@ -834,13 +847,13 @@ export class ArticulatedBook {
       map: this.atlas.pageEdges,
       color: 0xffffff,
       vertexColors: true,
-      roughness: 0.82,
+      roughness: 0.86,
       metalness: 0.0,
-      envMapIntensity: 1.5,
-      emissive: new THREE.Color(0x4a4740),
-      emissiveIntensity: 0.36,
+      envMapIntensity: 1.15,
+      emissive: new THREE.Color(0x3a3731),
+      emissiveIntensity: 0.14,
       normalMap: shared.openPaperNormal,
-      normalScale: new THREE.Vector2(0.14, 0.14)
+      normalScale: new THREE.Vector2(0.16, 0.16)
     });
     const headbandMat = new THREE.MeshStandardMaterial({
       map: this.atlas.headband,
@@ -901,7 +914,7 @@ export class ArticulatedBook {
       vertexColors: true,
       roughness: 0.92,
       metalness: 0.0,
-      envMapIntensity: 0.34,
+      envMapIntensity: 0.22,
       normalMap: shared.openPaperNormal,
       normalScale: new THREE.Vector2(0.32, 0.32)
     });
@@ -910,7 +923,7 @@ export class ArticulatedBook {
       vertexColors: true,
       roughness: 0.92,
       metalness: 0.0,
-      envMapIntensity: 0.34,
+      envMapIntensity: 0.22,
       normalMap: shared.openPaperNormal,
       normalScale: new THREE.Vector2(0.32, 0.32)
     });
@@ -1273,9 +1286,64 @@ export class ArticulatedBook {
     }
   }
 
+  private static strokeBaseCanvas: HTMLCanvasElement | null = null;
+  private static strokeBaseCtx: CanvasRenderingContext2D | null = null;
+
+  private static getStrokeBaseCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+    if (!ArticulatedBook.strokeBaseCanvas || !ArticulatedBook.strokeBaseCtx) {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      ArticulatedBook.strokeBaseCanvas = c;
+      ArticulatedBook.strokeBaseCtx = c.getContext("2d")!;
+    } else if (
+      ArticulatedBook.strokeBaseCanvas.width !== w ||
+      ArticulatedBook.strokeBaseCanvas.height !== h
+    ) {
+      ArticulatedBook.strokeBaseCanvas.width = w;
+      ArticulatedBook.strokeBaseCanvas.height = h;
+    }
+    return [ArticulatedBook.strokeBaseCanvas, ArticulatedBook.strokeBaseCtx];
+  }
+
+  private static renderChiselStroke(
+    ctx: CanvasRenderingContext2D,
+    points: readonly (readonly [number, number])[],
+    color: "pink" | "yellow"
+  ): void {
+    if (points.length === 0) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "multiply";
+    const pigment =
+      color === "pink" ? "rgba(247, 134, 188, 0.58)" : "rgba(253, 232, 74, 0.64)";
+    ctx.fillStyle = pigment;
+    ctx.strokeStyle = pigment;
+    if (points.length === 1) {
+      const [x, y] = points[0]!;
+      ctx.fillRect(x - 7, y - 19, 14, 38);
+    } else {
+      ctx.lineWidth = 38;
+      ctx.lineCap = "butt";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(points[0]![0], points[0]![1]);
+      for (let i = 1; i < points.length; i += 1) {
+        const prev = points[i - 1]!;
+        const curr = points[i]!;
+        const mx = (prev[0] + curr[0]) * 0.5;
+        const my = (prev[1] + curr[1]) * 0.5;
+        ctx.quadraticCurveTo(prev[0], prev[1], mx, my);
+      }
+      const last = points[points.length - 1]!;
+      ctx.lineTo(last[0], last[1]);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   private getSpreadTexture(spreadIdx: number, side: "left" | "right"): THREE.CanvasTexture {
     const safeIdx = clamp(spreadIdx, 0, this.volume.spreads.length - 1);
-    const key = `${safeIdx}:${side}:${this.highlighter}`;
+    const key = `${safeIdx}:${side}`;
     const cached = this.spreadCache.get(key);
     if (cached) return cached;
     const spread = this.volume.spreads[safeIdx]!;
@@ -1290,12 +1358,94 @@ export class ArticulatedBook {
       this.volume,
       page,
       side,
-      this.highlighter,
+      "none",
       versoBleedKind,
       this.maxAnisotropy
     );
+    const savedStrokes = this.highlightStrokes.get(key);
+    if (savedStrokes && savedStrokes.length > 0) {
+      const canvas = tex.image as HTMLCanvasElement;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        for (const st of savedStrokes) {
+          ArticulatedBook.renderChiselStroke(ctx, st.points, st.color);
+        }
+        tex.needsUpdate = true;
+      }
+    }
     this.spreadCache.set(key, tex);
     return tex;
+  }
+
+  getStaticPageMeshes(): readonly { readonly mesh: THREE.Mesh; readonly side: "left" | "right" }[] {
+    const out: { readonly mesh: THREE.Mesh; readonly side: "left" | "right" }[] = [];
+    if (this.leftStackGroup.visible) out.push({ mesh: this.leftTopMesh, side: "left" });
+    if (this.rightStackGroup.visible) out.push({ mesh: this.rightTopMesh, side: "right" });
+    return out;
+  }
+
+  beginHighlightStroke(side: "left" | "right", uv: THREE.Vector2, color: "pink" | "yellow"): boolean {
+    const spread = this.volume.spreads[this.activeSpreadIndex];
+    if (!spread) return false;
+    const page = side === "left" ? spread.left : spread.right;
+    if (page.kind === "endpaper") return false;
+
+    const key = `${this.activeSpreadIndex}:${side}`;
+    const tex = this.getSpreadTexture(this.activeSpreadIndex, side);
+    const canvas = tex.image as HTMLCanvasElement;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return false;
+
+    const [, baseCtx] = ArticulatedBook.getStrokeBaseCanvas(canvas.width, canvas.height);
+    baseCtx.globalCompositeOperation = "copy";
+    baseCtx.drawImage(canvas, 0, 0);
+
+    const px = clamp(uv.x, 0, 1) * canvas.width;
+    const py = clamp(1 - uv.y, 0, 1) * canvas.height;
+    const points: Array<readonly [number, number]> = [[px, py]];
+
+    this.activeStroke = { key, tex, color, points };
+    ArticulatedBook.renderChiselStroke(ctx, points, color);
+    tex.needsUpdate = true;
+    return true;
+  }
+
+  extendHighlightStroke(side: "left" | "right", uv: THREE.Vector2): boolean {
+    const st = this.activeStroke;
+    if (!st) return false;
+    const expectedKey = `${this.activeSpreadIndex}:${side}`;
+    if (st.key !== expectedKey) return false;
+
+    const canvas = st.tex.image as HTMLCanvasElement;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return false;
+
+    const px = clamp(uv.x, 0, 1) * canvas.width;
+    const py = clamp(1 - uv.y, 0, 1) * canvas.height;
+    const last = st.points[st.points.length - 1];
+    if (last && Math.hypot(px - last[0], py - last[1]) < 4) return true;
+    st.points.push([px, py]);
+
+    const [baseCanvas] = ArticulatedBook.getStrokeBaseCanvas(canvas.width, canvas.height);
+    ctx.save();
+    ctx.globalCompositeOperation = "copy";
+    ctx.drawImage(baseCanvas, 0, 0);
+    ctx.restore();
+    ArticulatedBook.renderChiselStroke(ctx, st.points, st.color);
+    st.tex.needsUpdate = true;
+    return true;
+  }
+
+  endHighlightStroke(): void {
+    const st = this.activeStroke;
+    if (!st) return;
+    this.activeStroke = null;
+    let list = this.highlightStrokes.get(st.key);
+    if (!list) {
+      list = [];
+      this.highlightStrokes.set(st.key, list);
+    }
+    list.push({ color: st.color, points: st.points });
   }
 
   private isEndpaperSpreadSide(spreadIdx: number, side: "left" | "right"): boolean {
@@ -1446,7 +1596,7 @@ export class ArticulatedBook {
     // Gentle non-penetrating conical spine-hinge twist peaking softly in mid-air (sin^1.35)
     const twistSign = (slot.grabV - 0.5) * 2.0;
     const arcBell = Math.pow(Math.sin(p * Math.PI), 1.35);
-    u.uTwistRad.value = slot.dir * twistSign * 0.34 * arcBell;
+    u.uTwistRad.value = slot.dir * twistSign * 0.46 * arcBell;
 
     const depthScaleR = 0.55 + 0.45 * clamp(this.rightStackDepth / 2.2, 0, 1);
     const depthScaleL = 0.55 + 0.45 * clamp(this.leftStackDepth / 2.2, 0, 1);
@@ -1492,8 +1642,8 @@ export class ArticulatedBook {
   setHighlighter(color: HighlighterColor): void {
     if (this.highlighter === color) return;
     this.highlighter = color;
-    if (this.spreadInitialized) {
-      this.applySpreadTextures(this.activeSpreadIndex);
+    if (color === "none") {
+      this.endHighlightStroke();
     }
   }
 

@@ -106,7 +106,8 @@ export const mountNewPressApp = (): void => {
   // Look Inside toolbar controls
   const spreadPrevBtn = document.querySelector<HTMLButtonElement>("[data-press-spread-prev]");
   const spreadNextBtn = document.querySelector<HTMLButtonElement>("[data-press-spread-next]");
-  const spreadReadout = document.querySelector<HTMLElement>("[data-press-spread-label]");
+  const spreadLeftEl = document.querySelector<HTMLElement>("[data-press-spread-left]");
+  const spreadRightEl = document.querySelector<HTMLElement>("[data-press-spread-right]");
   const spreadCopyBtn = document.querySelector<HTMLButtonElement>("[data-press-spread-copy]");
   const lookCloseBtn = document.querySelector<HTMLButtonElement>("[data-press-look-close]");
   const swatchPinkBtn = document.querySelector<HTMLButtonElement>('[data-press-swatch="pink"]');
@@ -130,7 +131,7 @@ export const mountNewPressApp = (): void => {
   const creditsDialog = document.querySelector<HTMLDialogElement>("#press-credits");
 
   const backdropCache = new Map<string, string>();
-  const colophonPlateCache = new Map<string, readonly string[]>();
+  const colophonPlateCache = new Map<string, string[]>();
 
   const VOLUME_BACKDROP_MAP: Record<string, string> = {
     surfaces: "backdrop-surfaces.jpg",
@@ -168,7 +169,22 @@ export const mountNewPressApp = (): void => {
   const getColophonPlates = (vol: VolumeDefinition): readonly string[] => {
     let plates = colophonPlateCache.get(vol.slug);
     if (!plates) {
-      plates = generateColophonPlates(vol);
+      plates = [
+        ...generateColophonPlates(vol, (plateIdx, dataUrl) => {
+          const cached = colophonPlateCache.get(vol.slug);
+          if (!cached) return;
+          cached[plateIdx] = dataUrl;
+          if (vol.slug === lastRenderedSlug) {
+            if (activeSpecimenIndex === plateIdx && specimenImg) {
+              specimenImg.src = dataUrl;
+            }
+            const thumb = specimenTabs?.querySelector<HTMLImageElement>(
+              `[data-specimen-thumb="${plateIdx}"]`
+            );
+            if (thumb) thumb.src = dataUrl;
+          }
+        })
+      ];
       colophonPlateCache.set(vol.slug, plates);
     }
     return plates;
@@ -246,9 +262,12 @@ export const mountNewPressApp = (): void => {
     }).observe(stagePlate);
   }
 
+  const cardsViewport = cardsTrack?.parentElement ?? null;
+
   const updateCardsTrackPosition = (scrollP: number): void => {
     if (!cardsTrack || !stagePlate) return;
     if (state.detailOpen) {
+      if (cardsViewport) cardsViewport.style.opacity = "1";
       // In split details, pin the active book's card (or Card 0 for non-featured) cleanly in place
       const cardIdx = Math.min(FEATURED_VOLUME_COUNT - 1, state.activeIndex);
       const y = -cardIdx * (cachedCardH + 18);
@@ -273,7 +292,19 @@ export const mountNewPressApp = (): void => {
 
     const cardH = cachedCardH;
     const stride = cardH + 18;
-    cardsTrack.style.transform = `translate3d(0, ${-scrollP * stride}px, 0)`;
+    const settledInCatalogue = scrollP >= FEATURED_VOLUME_COUNT - 0.025;
+    const extraClearance = settledInCatalogue ? 28 : 0;
+    cardsTrack.style.transform = `translate3d(0, ${-scrollP * stride - extraClearance}px, 0)`;
+    if (cardsViewport) {
+      if (state.shelfMode === "catalogue" && state.bookOpen) {
+        cardsViewport.style.opacity = "0";
+      } else if (scrollP > FEATURED_VOLUME_COUNT - 0.16) {
+        const fade = Math.max(0, Math.min(1, (FEATURED_VOLUME_COUNT - 0.02 - scrollP) / 0.14));
+        cardsViewport.style.opacity = String(fade);
+      } else {
+        cardsViewport.style.opacity = "1";
+      }
+    }
   };
 
   const scrollToProgress = (
@@ -386,6 +417,11 @@ export const mountNewPressApp = (): void => {
           onDragStateChange: (dragging) => {
             document.body.classList.toggle("is-book-dragging", dragging);
             if (dragging) setCoverPillsVisible(false);
+          },
+          onActiveBookCenterChange: (centerPct) => {
+            if (coverPills) {
+              coverPills.style.left = `${centerPct.toFixed(2)}%`;
+            }
           }
         }
       );
@@ -557,8 +593,10 @@ export const mountNewPressApp = (): void => {
         const article = document.createElement("article");
         article.className = "press-praise-card";
         article.innerHTML = `
-          <p class="press-praise-quote">“${item.quote}”</p>
-          <p class="press-praise-meta">${item.author} · ${item.role}</p>
+          <span class="press-praise-mark" aria-hidden="true">&ldquo;</span>
+          <p class="press-praise-author">${item.author}</p>
+          <p class="press-praise-quote">${item.quote}</p>
+          <p class="press-praise-role">${item.role}</p>
         `;
         praiseGrid.appendChild(article);
       });
@@ -578,14 +616,27 @@ export const mountNewPressApp = (): void => {
     fillList(colophonMaterials, vol.colophon.materials);
     fillList(colophonTechniques, vol.colophon.techniques);
 
+    const plates = getColophonPlates(vol);
     if (specimenTabs) {
       specimenTabs.innerHTML = "";
-      ["01", "02", "03", "04"].forEach((code, idx) => {
+      plates.forEach((url, idx) => {
+        const code = `0${idx + 1}`;
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "press-specimen-tab";
-        btn.textContent = code;
         btn.setAttribute("aria-pressed", String(idx === 0));
+        btn.setAttribute("aria-label", `Production specimen ${code}`);
+        const thumbWrap = document.createElement("span");
+        thumbWrap.className = "press-specimen-thumb";
+        const img = document.createElement("img");
+        img.src = url;
+        img.alt = `${vol.title} specimen ${code}`;
+        img.dataset.specimenThumb = String(idx);
+        thumbWrap.appendChild(img);
+        const label = document.createElement("span");
+        label.className = "press-specimen-code";
+        label.textContent = code;
+        btn.append(thumbWrap, label);
         btn.addEventListener("click", () => renderSpecimenPlate(vol, idx));
         specimenTabs.appendChild(btn);
       });
@@ -696,8 +747,17 @@ export const mountNewPressApp = (): void => {
     });
 
     const activeSpread = vol.spreads[state.spreadIndex];
-    if (spreadReadout && activeSpread) {
-      spreadReadout.textContent = activeSpread.label;
+    if (activeSpread && spreadLeftEl && spreadRightEl) {
+      const parts = activeSpread.label.split(/\s*[—-]\s*/).filter(Boolean);
+      if (parts.length >= 2) {
+        spreadLeftEl.textContent = parts[0]!;
+        spreadRightEl.textContent = parts[1]!;
+        spreadRightEl.hidden = false;
+      } else {
+        spreadLeftEl.textContent = activeSpread.label;
+        spreadRightEl.textContent = "";
+        spreadRightEl.hidden = true;
+      }
     }
     if (spreadPrevBtn) spreadPrevBtn.disabled = state.spreadIndex <= 0;
     if (spreadNextBtn) spreadNextBtn.disabled = state.spreadIndex >= spreadCount - 1;
@@ -1005,9 +1065,11 @@ export const mountNewPressApp = (): void => {
       } else if (state.shelfMode === "featured") {
         triggerVerticalStep(1);
       } else {
-        const nextIdx = wrapIndex(state.activeIndex + 1, volumes.length);
-        savedCatalogueIndex = nextIdx;
-        updateState({ activeIndex: nextIdx, spreadIndex: 0 }, "replace");
+        const nextIdx = Math.min(volumes.length - 1, state.activeIndex + 1);
+        if (nextIdx !== state.activeIndex) {
+          savedCatalogueIndex = nextIdx;
+          updateState({ activeIndex: nextIdx, spreadIndex: 0 }, "replace");
+        }
       }
     } else if (e.key === "ArrowLeft") {
       e.preventDefault();
@@ -1016,9 +1078,11 @@ export const mountNewPressApp = (): void => {
       } else if (state.shelfMode === "featured") {
         triggerVerticalStep(-1);
       } else {
-        const nextIdx = wrapIndex(state.activeIndex - 1, volumes.length);
-        savedCatalogueIndex = nextIdx;
-        updateState({ activeIndex: nextIdx, spreadIndex: 0 }, "replace");
+        const nextIdx = Math.max(0, state.activeIndex - 1);
+        if (nextIdx !== state.activeIndex) {
+          savedCatalogueIndex = nextIdx;
+          updateState({ activeIndex: nextIdx, spreadIndex: 0 }, "replace");
+        }
       }
     } else if (e.key === "f" || e.key === "F") {
       setShelfMode(state.shelfMode === "catalogue" ? "featured" : "catalogue");
@@ -1069,7 +1133,24 @@ export const mountNewPressApp = (): void => {
     cancelFirstEntryAutoTour();
     cancelScrollAnim();
   };
-  window.addEventListener("wheel", onUserInterrupt, { passive: true });
+  // Horizontal wheel / trackpad swipe smoothly scrolls the Full Catalogue shelf without vertical scroll!
+  window.addEventListener(
+    "wheel",
+    (e) => {
+      onUserInterrupt();
+      if (
+        state.shelfMode === "catalogue" &&
+        !state.detailOpen &&
+        !state.bookOpen &&
+        Math.abs(e.deltaX) > Math.abs(e.deltaY) &&
+        Math.abs(e.deltaX) > 1
+      ) {
+        e.preventDefault();
+        stage?.nudgeCatalogueShelf(e.deltaX);
+      }
+    },
+    { passive: false }
+  );
   window.addEventListener("touchstart", onUserInterrupt, { passive: true });
   window.addEventListener("pointerdown", onUserInterrupt, { passive: true });
 

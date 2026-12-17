@@ -483,6 +483,11 @@ body.is-book-open .press-stage-hit {
   touch-action: none;
 }
 
+body.is-detail-open.is-book-open .press-stage-hit {
+  position: fixed;
+  inset: var(--header-h) 0 var(--footer-h) 0;
+}
+
 /* Fallback card if WebGL is unavailable */
 .press-webgl-fallback {
   position: absolute;
@@ -582,12 +587,13 @@ body.is-catalogue-mode.is-book-open:not(.is-detail-open) .press-cards-viewport {
   opacity: 0;
 }
 
-/* Keep controls, loupe & cover pills above the full-viewport 3D canvas overlay (z-index: 62) */
+/* Keep controls, loupe, marker pen & cover pills above the full-viewport 3D canvas overlay (z-index: 62) */
 .press-magnifier-btn,
 .press-cover-pills,
 .press-close-book-pill,
 .press-look-bar,
-.press-loupe {
+.press-loupe,
+.press-marker-pen {
   z-index: 66;
 }
 
@@ -636,26 +642,26 @@ body.is-magnifier-on .press-cover-pills {
 }
 
 .press-cover-pill {
-  padding: 7px 15px;
+  padding: 8px 16px;
   border-radius: 999px;
-  background: rgba(24, 22, 20, 0.62);
+  background: rgba(251, 249, 244, 0.93);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  color: #f3ede0;
-  border: 1px solid rgba(255, 250, 240, 0.22);
+  color: #191715;
+  border: 1px solid rgba(25, 23, 21, 0.14);
   font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 450;
   letter-spacing: 0.01em;
   white-space: nowrap;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.2);
   transition: transform 160ms ease, background-color 160ms ease, border-color 160ms ease;
 }
 
 .press-cover-pill:hover {
-  background: rgba(246, 240, 226, 0.94);
-  color: #191715;
-  border-color: rgba(25, 23, 21, 0.22);
+  background: #ffffff;
+  color: #12110f;
+  border-color: rgba(25, 23, 21, 0.28);
   transform: translateY(-1px);
 }
 
@@ -719,6 +725,50 @@ body.is-book-open:not(.is-page-turning):not(.is-magnifier-on) .press-close-book-
   height: 100%;
 }
 
+/* Chisel-Tip Highlighter Marker Pen Cursor */
+.press-marker-pen {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 46px;
+  height: 230px;
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, opacity;
+  filter: drop-shadow(6px 12px 14px rgba(0, 0, 0, 0.34));
+  transition: opacity 120ms ease;
+  --marker-main: #f472b6;
+  --marker-light: #fbcfe8;
+  --marker-dark: #db2777;
+  --marker-edge: #9d174d;
+  --marker-tip: #f472b6;
+}
+
+.press-marker-pen[data-color="yellow"] {
+  --marker-main: #facc15;
+  --marker-light: #fef08a;
+  --marker-dark: #ca8a04;
+  --marker-edge: #854d0e;
+  --marker-tip: #fde047;
+}
+
+.press-marker-pen.is-visible {
+  opacity: 1;
+}
+
+.press-marker-pen svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 22px 224px;
+  transform: rotate(3deg);
+  transition: transform 90ms ease;
+}
+
+.press-marker-pen.is-drawing svg {
+  transform: rotate(-4deg) translateY(2px);
+}
+
 /* ==========================================================================
    Floating Look Inside / Leaf-Through Control Bar
    ========================================================================== */
@@ -731,8 +781,8 @@ body.is-book-open:not(.is-page-turning):not(.is-magnifier-on) .press-close-book-
   transform: translate(-50%, 16px);
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 14px;
+  gap: 14px;
+  padding: 6px 16px;
   border-radius: 6px;
   background: var(--surface-pill-bg);
   color: var(--surface-pill-fg);
@@ -957,7 +1007,8 @@ body.is-detail-open .press-editorial-bands {
 
 .press-band {
   border-top: 1px solid var(--surface-rule);
-  padding: 16px 0 56px;
+  padding: 18px 0 56px;
+  scroll-margin-top: calc(var(--header-h) + 22px);
 }
 
 .press-praise-grid {
@@ -967,23 +1018,43 @@ body.is-detail-open .press-editorial-bands {
 }
 
 .press-praise-card {
-  padding: 22px 0 28px;
+  padding: 20px 0 28px;
   border-bottom: 1px dashed var(--surface-rule);
 }
 
-.press-praise-quote {
-  margin: 0 0 18px;
-  font-size: clamp(1rem, 1.25vw, 1.18rem);
-  line-height: 1.5;
+.press-praise-mark {
+  display: block;
+  font-family: var(--font-serif);
+  font-size: 2.6rem;
+  line-height: 0.72;
+  opacity: 0.55;
+  margin-bottom: 10px;
 }
 
-.press-praise-meta {
-  margin: 0;
+.press-praise-author {
+  margin: 0 0 10px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 11.5px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  opacity: 0.72;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+}
+
+.press-praise-quote {
+  margin: 0 0 14px;
+  font-size: clamp(0.98rem, 1.18vw, 1.12rem);
+  line-height: 1.54;
+}
+
+.press-praise-role {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.64;
 }
 
 /* Colophon split: dotted-rule ledger on left + 01-04 specimen switcher on right */
@@ -1026,16 +1097,15 @@ body.is-detail-open .press-editorial-bands {
 .press-specimen-card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 20px;
 }
 
 .press-specimen-frame {
   width: 100%;
-  aspect-ratio: 720 / 860;
+  aspect-ratio: 1 / 1;
   border-radius: var(--radius-plate);
   overflow: hidden;
   background: rgba(0, 0, 0, 0.08);
-  border: 1px solid var(--surface-rule-soft);
 }
 
 .press-specimen-frame img {
@@ -1046,31 +1116,51 @@ body.is-detail-open .press-editorial-bands {
 }
 
 .press-specimen-tabs {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .press-specimen-tab {
-  padding: 5px 10px;
-  border: 1px solid var(--surface-rule-soft);
-  border-radius: 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  opacity: 0.48;
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.press-specimen-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.press-specimen-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.press-specimen-code {
   font-family: var(--font-mono);
   font-size: 11px;
-  letter-spacing: 0.08em;
-  opacity: 0.7;
-  transition: opacity 160ms ease, background-color 160ms ease, color 160ms ease;
+  letter-spacing: 0.06em;
+  color: var(--surface-fg);
 }
 
 .press-specimen-tab:hover {
-  opacity: 1;
+  opacity: 0.85;
 }
 
 .press-specimen-tab[aria-pressed="true"] {
   opacity: 1;
-  background: var(--surface-fg);
-  color: var(--surface-bg);
-  border-color: var(--surface-fg);
 }
 
 /* ==========================================================================

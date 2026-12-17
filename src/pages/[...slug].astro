@@ -177,9 +177,9 @@ const volumeCount = String(demoVolumes.length).padStart(2, "0");
               </button>
 
               <span class="press-spread-readout">
-                <span data-press-spread-label>1</span>
+                <span data-press-spread-left>1</span>
                 <button
-                  class="press-look-btn"
+                  class="press-look-btn press-look-btn--link"
                   type="button"
                   data-press-spread-copy
                   aria-label="Copy link to this spread"
@@ -190,6 +190,7 @@ const volumeCount = String(demoVolumes.length).padStart(2, "0");
                     <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
                   </svg>
                 </button>
+                <span data-press-spread-right hidden></span>
               </span>
 
               <button
@@ -201,8 +202,6 @@ const volumeCount = String(demoVolumes.length).padStart(2, "0");
               >
                 [ &rarr; ]
               </button>
-
-              <span class="press-look-sep" aria-hidden="true"></span>
 
               <button
                 class="press-look-btn"
@@ -224,20 +223,18 @@ const volumeCount = String(demoVolumes.length).padStart(2, "0");
                   type="button"
                   data-press-swatch="pink"
                   aria-pressed="false"
-                  aria-label="Pink highlighter"
-                  title="Highlight key passage in pink"
+                  aria-label="Pink chisel highlighter"
+                  title="Highlight text on page in pink"
                 ></button>
                 <button
                   class="press-swatch-btn press-swatch-btn--yellow"
                   type="button"
                   data-press-swatch="yellow"
                   aria-pressed="false"
-                  aria-label="Yellow highlighter"
-                  title="Highlight key passage in yellow"
+                  aria-label="Yellow chisel highlighter"
+                  title="Highlight text on page in yellow"
                 ></button>
               </div>
-
-              <span class="press-look-sep" aria-hidden="true"></span>
 
               <button
                 class="press-look-btn"
@@ -297,8 +294,10 @@ const volumeCount = String(demoVolumes.length).padStart(2, "0");
         <div class="press-praise-grid" data-press-praise-grid>
           {initialVolume.praise.map((item) => (
             <article class="press-praise-card">
-              <p class="press-praise-quote">&ldquo;{item.quote}&rdquo;</p>
-              <p class="press-praise-meta">{item.author} &middot; {item.role}</p>
+              <span class="press-praise-mark" aria-hidden="true">&ldquo;</span>
+              <p class="press-praise-author">{item.author}</p>
+              <p class="press-praise-quote">{item.quote}</p>
+              <p class="press-praise-role">{item.role}</p>
             </article>
           ))}
         </div>

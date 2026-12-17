@@ -921,7 +921,7 @@ export const OPEN_X_FLAT = OPEN_X_OUTER - OPEN_CASE_R; // 16.05
 export const OPEN_Y_FLAT = HALF_HEIGHT - OPEN_CASE_R; // 11.70
 export const OPEN_X_JOINT = 1.15; // Half-width of continuous C1 Hermite spine bridge
 export const OPEN_BOARD_LEN = OPEN_X_FLAT - OPEN_X_JOINT; // 14.90
-export const OPEN_TURN_IN = 0.28;
+export const OPEN_TURN_IN = 0.34;
 export const OPEN_RECESS_CHAMFER = 0.08;
 
 const OPEN_SPINE_SEGS = 28;
@@ -1171,13 +1171,19 @@ export const createOpenCaseShell = (): OpenCaseShellHandle => {
   const indicesGroup0: number[] = [];
   const indicesGroup1: number[] = [];
 
-  const faces: readonly { readonly fa: number; readonly side: number; readonly group: 0 | 1 }[] = [
+  const faces: readonly {
+    readonly fa: number;
+    readonly side: number;
+    readonly group: 0 | 1;
+    readonly innerSubset?: "turnIn" | "interior";
+  }[] = [
     { fa: 2, side: -1, group: 0 }, // outer cover + spine
     { fa: 1, side: 1, group: 0 }, // rolled head (+Y) bevel
     { fa: 1, side: -1, group: 0 }, // rolled tail (-Y) bevel
     { fa: 0, side: -1, group: 0 }, // rolled left fore-edge
     { fa: 0, side: 1, group: 0 }, // rolled right fore-edge
-    { fa: 2, side: 1, group: 1 } // inner cloth turn-in bezel + recessed windows + spine trough
+    { fa: 2, side: 1, group: 0, innerSubset: "turnIn" }, // 3-sided folded cover-art inner turn-in bezel
+    { fa: 2, side: 1, group: 1, innerSubset: "interior" } // recessed pastedown floor + concave spine trough
   ];
 
   // Temp positions for one-time outward-winding verification
@@ -1221,7 +1227,7 @@ export const createOpenCaseShell = (): OpenCaseShellHandle => {
           csIdx,
           fa: face.fa,
           side: face.side,
-          isInner: face.group === 1,
+          isInner: face.fa === 2 && face.side === 1,
           q0Norm,
           q1,
           q2,
@@ -1243,9 +1249,14 @@ export const createOpenCaseShell = (): OpenCaseShellHandle => {
           let uPx = openCurveAtlasUPx(csIdx);
           let vPx = rowPx(cy);
           if (face.fa === 1) {
-            vPx = face.side > 0 ? WRAP_TOP - roundPx : WRAP_BOTTOM + roundPx;
+            vPx = clamp(face.side > 0 ? WRAP_TOP - roundPx : WRAP_BOTTOM + roundPx, WRAP_TOP + 2, ATLAS_H - 2);
           } else if (face.fa === 0) {
-            uPx = face.side < 0 ? FRONT_RIGHT + roundPx : BACK_LEFT - roundPx;
+            uPx = clamp(face.side < 0 ? FRONT_RIGHT + roundPx : BACK_LEFT - roundPx, 2, ATLAS_W - 2);
+          } else if (face.innerSubset === "turnIn") {
+            // Folded cover wrap onto the 3-sided inner turn-in bezel: keep atlas UVs strictly inside
+            // the painted wrap bleed region so sky/forest cover artwork continues seamlessly around the rim!
+            uPx = clamp(uPx, 8, ATLAS_W - 8);
+            vPx = clamp(vPx, WRAP_TOP + 6, ATLAS_H - 6);
           }
           uvs.push(uPx / ATLAS_W, 1 - vPx / ATLAS_H);
         } else {
@@ -1278,6 +1289,20 @@ export const createOpenCaseShell = (): OpenCaseShellHandle => {
 
     for (let iv = 0; iv < nv - 1; iv += 1) {
       for (let iu = 0; iu < nu - 1; iu += 1) {
+        if (face.innerSubset) {
+          // For fa = 2 (a1 = 0 = s, a2 = 1 = y): iu is si, iv is yi
+          const siMid = iu;
+          const yiMid = iv;
+          const csA = sCsIdx[siMid]!;
+          const csB = sCsIdx[siMid + 1]!;
+          const onLeftOuterTurnIn = siMid <= ROLL_STEPS;
+          const onRightOuterTurnIn = siMid >= ROLL_STEPS + OPEN_CS_COUNT - 2;
+          const onBoardNotSpine = (csA <= 3 && csB <= 4) || (csA >= 4 + OPEN_SPINE_SEGS && csB >= 4 + OPEN_SPINE_SEGS + 1);
+          const onVertTurnIn = onBoardNotSpine && (yiMid <= ROLL_STEPS || yiMid >= ROLL_STEPS + 5);
+          const isTurnInQuad = onLeftOuterTurnIn || onRightOuterTurnIn || onVertTurnIn;
+          if (face.innerSubset === "turnIn" && !isTurnInQuad) continue;
+          if (face.innerSubset === "interior" && isTurnInQuad) continue;
+        }
         const a = gridIndices[iv * nu + iu]!;
         const b = gridIndices[iv * nu + iu + 1]!;
         const c = gridIndices[(iv + 1) * nu + iu]!;

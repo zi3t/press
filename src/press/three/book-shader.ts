@@ -279,13 +279,16 @@ void main() {
   }
 
   // Cursor-following studio lamp + subtle pearlescent sheen sweeping smoothly under the pointer
+  // Attenuate diffuse boost on light cotton covers so pale titles/illustrations never clip to flat white!
   vec3 prismSheen = vec3(0.0);
   if (uMouseLightStrength > 0.001) {
     vec3 toMouse = uMouseLightPos + vViewPosition;
     float mouseDist = length(toMouse);
     vec3 mouseDir = toMouse / max(mouseDist, 0.001);
-    float mouseAtten = uMouseLightStrength / (1.0 + 0.0026 * mouseDist * mouseDist);
-    vec3 mouseCol = vec3(1.55, 1.52, 1.48) * mouseAtten;
+    float mouseAtten = uMouseLightStrength / (1.0 + 0.0032 * mouseDist * mouseDist);
+    float albedoLum = dot(albedo, vec3(0.299, 0.587, 0.114));
+    float lightCoverGuard = mix(1.0, 0.24, smoothstep(0.45, 0.88, albedoLum));
+    vec3 mouseCol = vec3(0.78, 0.76, 0.74) * mouseAtten * lightCoverGuard;
     addLight(mouseDir, mouseCol, normal, viewDir, s, diffuse, shine);
     sparkle += mouseCol * pow(saturate(dot(reflect(-mouseDir, flakeNormal), viewDir)), 90.0);
 
@@ -296,7 +299,7 @@ void main() {
     vec3 irid = 0.52 + 0.48 * cos(6.28318 * (dotNHm * 1.15 + vUv.x * 0.4 + vec3(0.05, 0.36, 0.68)));
     float coatMask = saturate(foil + gloss * 0.6);
     vec3 sheenTint = mix(vec3(1.0, 0.985, 0.96), irid, coatMask * 0.62);
-    prismSheen = sheenTint * sweep * (0.04 + foil * 0.28 + gloss * 0.15);
+    prismSheen = sheenTint * sweep * (0.025 * lightCoverGuard + foil * 0.28 + gloss * 0.15);
   }
 
   vec3 color = diffuse + shine + prismSheen;
@@ -304,8 +307,9 @@ void main() {
   color += vec3(gloss * (glossEmissive + 0.06) * pow(1.0 - facing, 3.0));
   color += sparkle * glitter * (0.3 + glitterSpecular) * (1.0 + glitterEmissive);
 
-  // Subtle highlight compression so bright paper and foil stay rich and crisp
-  color = color / (vec3(1.0) + max(color - vec3(0.85), vec3(0.0)) * 0.35);
+  // Smooth filmic highlight shoulder above 0.78 so pale linen/paper covers retain weave & print contrast
+  vec3 over = max(color - vec3(0.78), vec3(0.0));
+  color = min(color, vec3(0.78)) + (over / (vec3(1.0) + over * 4.6)) * 0.21;
 
   gl_FragColor = vec4(color, 1.0);
 }
