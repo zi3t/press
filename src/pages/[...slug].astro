@@ -3,7 +3,7 @@
 // The catalogue and every /press/<slug>/ deep link are the same shell; only
 // their canonical URL and route metadata differ.
 import type { GetStaticPaths } from "astro";
-import { demoProducts } from "../press/content/volumes.ts";
+import { demoProducts } from "../press/content/volumes-v1.ts";
 import catalogueCss from "../press/styles/catalogue.css?url";
 import volumeSectionsCss from "../press/styles/volume-sections.css?url";
 
@@ -206,7 +206,7 @@ const ogDescription = route?.description
         <div class="signature-row press-film-row"><figure class="press-film-poster" aria-hidden="true"></figure><a class="press-film-link" href="/press/film/" data-press-route="/press/film/" aria-label="Open Moving pictures"><span class="sr-only">Moving pictures</span></a></div>
       </section>
       <section class="press-signal-section" aria-labelledby="signal-heading"><div class="press-signal-fallback" aria-hidden="true"></div><div class="press-signal-copy"><p class="section-label">A study in signal and motion</p><h2 id="signal-heading">Signal in motion</h2><p>Waves, layers, and response</p></div><a class="press-signal-link" href="/press/signal/" data-press-route="/press/signal/" aria-label="Open the signal study"><span class="sr-only">Explore Signal in motion</span></a></section>
-      <section class="home-closing" id="catalogue-about" aria-labelledby="closing-heading" data-reveal><p class="section-label"><a href="#main" data-press-about-top aria-label="Back to the catalogue top">↑</a></p><h2 id="closing-heading">Books, paper, and motion.</h2><p>An independent exploration of how digital objects can feel tangible. Scroll to browse, hold a book to turn it, or open a volume to look closer.</p><nav class="closing-links" aria-label="About links"><a href="#press-about" data-press-credits-open>Credits &amp; rights</a><a href="https://press.stripe.com/" target="_blank" rel="noopener noreferrer">Visit the inspiration ↗</a></nav></section>
+      <section class="home-closing" id="catalogue-about" aria-labelledby="closing-heading" data-reveal><p class="section-label"><a href="#main" data-press-about-top aria-label="Back to the catalogue top">↑</a></p><h2 id="closing-heading">Books, paper, and motion.</h2><p>An independent exploration of how digital objects can feel tangible. Scroll to browse, hold a book to turn it, or open a volume to look closer.</p><nav class="closing-links" aria-label="About links"><a href="/press/v2/">Open Press v2 (Three.js) →</a><a href="#press-about" data-press-credits-open>Credits &amp; rights</a><a href="https://press.stripe.com/" target="_blank" rel="noopener noreferrer">Visit the inspiration ↗</a></nav></section>
     </main>
 
     <footer class="site-footer home-footer" data-reveal><span>ZI3T · An independent study · <span title="Developed with AI assistance">AI-assisted</span></span><span><a href="#press-about" data-press-credits-open>Credits &amp; rights</a></span></footer>
@@ -220,6 +220,6 @@ const ogDescription = route?.description
     <p><a href="https://press.stripe.com/" target="_blank" rel="noopener noreferrer">Visit Stripe Press ↗</a></p>
     <p>Stripe Press is the reference for the catalogue’s visual and interaction design. Stripe’s name, publications, and film artwork remain the property of their respective rights holders. This site uses its own demonstration content and does not offer those publications or films for sale.</p>
   </dialog>
-  <script>import "../press/site-entry.ts";</script>
+  <script>import "../press/site-entry-v1.ts";</script>
 </body>
 </html>

@@ -1,0 +1,408 @@
+---
+// ZI3T Press v2 — New Editorial Books UI (TypeScript + Three.js).
+// Astro emits one static shell for /press/v2/ and one per /press/v2/<slug>/ deep link.
+import type { GetStaticPaths } from "astro";
+import { demoVolumes, type VolumeDefinition } from "../../press/content/volumes.ts";
+import newPressCss from "../../press/styles/new-press.css?url";
+
+export const getStaticPaths = (() => [
+  { params: { slug: undefined }, props: { route: undefined } },
+  ...demoVolumes.map((route) => ({ params: { slug: route.slug }, props: { route } }))
+]) satisfies GetStaticPaths;
+
+interface Props {
+  route: VolumeDefinition | undefined;
+}
+
+const { route } = Astro.props;
+const initialVolume = route ?? demoVolumes[0]!;
+const basePath = "/press/v2/";
+const canonical = new URL(route ? `${basePath}${route.slug}/` : basePath, Astro.site).href;
+const description =
+  route?.description ??
+  "An independent Three.js editorial book catalogue inspired by the new Stripe Press UI: horizontal title ticker, painterly backdrops, 3D hardcover inspection, optical loupe, and open-book leaf-through.";
+const ogTitle = route
+  ? `${route.title} — ZI3T Press`
+  : "ZI3T Press — Interactive 3D Book Catalogue";
+const volumeCount = String(demoVolumes.length).padStart(2, "0");
+---
+<!DOCTYPE html>
+<html lang="en" data-theme="morning">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{ogTitle}</title>
+  <meta name="description" content={description}>
+  <meta name="creator" content="William (Viet) Nguyen">
+  <meta name="robots" content="index,follow,max-image-preview:large">
+  <link rel="canonical" href={canonical}>
+  <meta property="og:type" content="website">
+  <meta property="og:url" content={canonical}>
+  <meta property="og:title" content={ogTitle}>
+  <meta property="og:description" content={description}>
+  <meta property="og:site_name" content="ZI3T">
+  <meta name="theme-color" content="#e8e7e0">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..500;1,6..72,400..500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href={newPressCss}>
+  <script is:inline>
+    (function () {
+      try {
+        var t = localStorage.getItem("zi3t-press-theme");
+        if (t === "morning" || t === "noon" || t === "night") {
+          document.documentElement.dataset.theme = t;
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body data-press-catalogue={basePath} data-press-assets="/press/" data-theme-ref="morning">
+  <a class="skip-link" href="#main">Skip to catalogue</a>
+
+  <!-- Two-Row Editorial Split Header -->
+  <header class="press-header">
+    <div class="press-header-row press-header-row--top">
+      <a class="press-brand" href={basePath}>ZI3T PRESS</a>
+      <div class="press-header-utilities">
+        <a class="press-utility-link" href="/press/">[ V1 · WASM ]</a>
+        <span class="press-utility-count">[ VOLUMES {volumeCount} ]</span>
+        <a class="press-utility-link" href="#press-credits" data-press-credits-open>[ CREDITS ]</a>
+      </div>
+    </div>
+    <div class="press-header-row press-header-row--sub">
+      <button class="press-sub-kicker press-sub-kicker--btn" type="button" data-press-shelf-mode aria-label="Toggle between Featured editions and Full Catalogue bookshelf">
+        [ NEW &amp; FEATURED EDITIONS &middot; &darr; FULL CATALOGUE ]
+      </button>
+      <div class="press-sub-right">
+        <button class="press-esc-home" type="button" data-press-esc-home aria-label="Return to home shelf">
+          &larr; [ESC] TO HOME
+        </button>
+        <button
+          class="press-theme-btn"
+          type="button"
+          data-press-theme-toggle
+          title="Theme: Morning (click to cycle)"
+          aria-label="Cycle theme: Morning, Noon, Night"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="press-main">
+    <!-- Native scroll runway driving continuous Featured 1->2->3->Full Catalogue choreography -->
+    <div class="press-scroll-runway" data-press-scroll-runway aria-hidden="true"></div>
+
+    <div class="press-shelf-viewport">
+      <!-- Infinite-Feel Horizontal Title Ticker -->
+      <nav class="press-ticker-wrap" data-press-ticker-wrap aria-label="Featured hardcover editions">
+        <div class="press-ticker-track" data-press-ticker-track>
+          {demoVolumes.map((vol, idx) => (
+            <a
+              class={`press-ticker-item${idx === 0 ? " is-active" : ""}`}
+              href={`${basePath}${vol.slug}/`}
+            >
+              <span>{vol.title}</span>
+              <sup class="press-ticker-format">({vol.format})</sup>
+            </a>
+          ))}
+        </div>
+      </nav>
+
+      <!-- Hero Desk: Stacked Rounded Painting Cards + Unclipped 3D Stage + Split Detail Drawer -->
+      <section class="press-hero-desk" aria-label="Book stage and editorial overview">
+        <div class="press-stage-column">
+          <div class="press-stage-plate" data-press-stage-plate>
+            <!-- 3 separate stacked rounded painting cards sliding continuously on vertical scroll -->
+            <div class="press-cards-viewport" aria-hidden="true">
+              <div class="press-cards-track" data-press-cards-track>
+                <div class="press-featured-card" data-press-card="0"></div>
+                <div class="press-featured-card" data-press-card="1"></div>
+                <div class="press-featured-card" data-press-card="2"></div>
+              </div>
+            </div>
+
+            <!-- Unclipped Full-Viewport Three.js Canvas Overlay (shares stacking context with controls in ALL modes!) -->
+            <div class="press-canvas-overlay" data-press-stage-host aria-hidden="true"></div>
+
+            <!-- Interactive pointer-capture surface sitting cleanly over the stage -->
+            <div class="press-stage-hit" data-press-stage-hit></div>
+
+            <!-- Graceful Non-WebGL Editorial Fallback -->
+            <div class="press-webgl-fallback">
+              <div class="press-fallback-book" data-press-fallback-card>
+                <p data-press-fallback-meta>{initialVolume.author} &middot; {initialVolume.format}</p>
+                <h2 data-press-fallback-title>{initialVolume.title}</h2>
+                <p>ZI3T PRESS · INTERACTIVE EDITION</p>
+              </div>
+            </div>
+
+            <!-- Top-Right Optical Magnifier Toggle -->
+            <button
+              class="press-magnifier-btn"
+              type="button"
+              data-press-magnifier
+              aria-pressed="false"
+              aria-label="Toggle optical magnifier loupe"
+              title="Turn on magnifier (M)"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+                <circle cx="11" cy="11" r="7"></circle>
+                <path d="M20 20l-3.8-3.8M11 8v6M8 11h6"></path>
+              </svg>
+            </button>
+
+            <div class="press-cover-pills" data-press-cover-pills role="group" aria-label="Active book quick actions">
+              <button class="press-cover-pill" type="button" data-press-pill-details>+ Book details +</button>
+              <button class="press-cover-pill" type="button" data-press-pill-open>+ Open book +</button>
+            </div>
+
+            <button class="press-close-book-pill" type="button" data-press-pill-close aria-label="Close open book">
+              - Close book -
+            </button>
+
+            <!-- Floating Look Inside / Leaf-Through Control Bar -->
+            <div class="press-look-bar" role="toolbar" aria-label="Open book reading controls">
+              <button
+                class="press-look-btn"
+                type="button"
+                data-press-spread-prev
+                aria-label="Previous spread"
+                title="Previous spread (Left arrow)"
+              >
+                [ &larr; ]
+              </button>
+
+              <span class="press-spread-readout">
+                <span data-press-spread-left>1</span>
+                <button
+                  class="press-look-btn press-look-btn--link"
+                  type="button"
+                  data-press-spread-copy
+                  aria-label="Copy link to this spread"
+                  title="Copy spread link"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                  </svg>
+                </button>
+                <span data-press-spread-right hidden></span>
+              </span>
+
+              <button
+                class="press-look-btn"
+                type="button"
+                data-press-spread-next
+                aria-label="Next spread"
+                title="Next spread (Right arrow)"
+              >
+                [ &rarr; ]
+              </button>
+
+              <button
+                class="press-look-btn"
+                type="button"
+                data-press-look-magnifier
+                aria-pressed="false"
+                aria-label="Toggle magnifier in reader"
+                title="Toggle magnifier (M)"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                  <circle cx="11" cy="11" r="7"></circle>
+                  <path d="M20 20l-3.8-3.8M11 8v6M8 11h6"></path>
+                </svg>
+              </button>
+
+              <div class="press-swatches" role="group" aria-label="Page highlighter">
+                <button
+                  class="press-swatch-btn press-swatch-btn--pink"
+                  type="button"
+                  data-press-swatch="pink"
+                  aria-pressed="false"
+                  aria-label="Pink chisel highlighter"
+                  title="Highlight text on page in pink"
+                ></button>
+                <button
+                  class="press-swatch-btn press-swatch-btn--yellow"
+                  type="button"
+                  data-press-swatch="yellow"
+                  aria-pressed="false"
+                  aria-label="Yellow chisel highlighter"
+                  title="Highlight text on page in yellow"
+                ></button>
+              </div>
+
+              <button
+                class="press-look-btn"
+                type="button"
+                data-press-look-close
+                aria-label="Close book"
+                title="Close book (Esc)"
+              >
+                [ X ]
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Split Editorial Detail Column -->
+        <aside class="press-detail-drawer" aria-label="Book details">
+          <div class="press-detail-block">
+            <p class="press-section-tag">[ MANUSCRIPT + AUTHOR ]</p>
+            <h1 class="press-detail-title" data-press-detail-title>{initialVolume.title}</h1>
+            <p class="press-detail-author" data-press-detail-author>+ by {initialVolume.author} +</p>
+          </div>
+
+          <div class="press-detail-block">
+            <p class="press-section-tag">[ DESCRIPTION ]</p>
+            <div class="press-detail-prose" data-press-detail-prose>
+              {initialVolume.longDescription.map((para) => (
+                <p>{para}</p>
+              ))}
+            </div>
+            <div class="press-edition-actions">
+              <button class="press-action-chip press-action-chip--primary" type="button" data-press-detail-open-book>
+                Leaf through [+]
+              </button>
+              <span class="press-action-chip" data-press-detail-spec>
+                {initialVolume.format} &middot; {initialVolume.colophon.details[3]}
+              </span>
+              <button class="press-action-chip" type="button" data-press-jump-colophon>
+                Colophon &darr;
+              </button>
+            </div>
+          </div>
+
+          <div class="press-detail-block">
+            <p class="press-section-tag">[ ABOUT THE AUTHOR ]</p>
+            <div class="press-detail-prose">
+              <p data-press-detail-about>{initialVolume.aboutAuthor}</p>
+            </div>
+          </div>
+        </aside>
+      </section>
+    </div>
+
+    <!-- Full-Width Lower Editorial Bands (Visible When Details Open) -->
+    <div class="press-editorial-bands">
+      <section class="press-band" aria-labelledby="press-praise-heading">
+        <p class="press-section-tag" id="press-praise-heading">[ PRAISE ]</p>
+        <div class="press-praise-grid" data-press-praise-grid>
+          {initialVolume.praise.map((item) => (
+            <article class="press-praise-card">
+              <span class="press-praise-mark" aria-hidden="true">&ldquo;</span>
+              <p class="press-praise-author">{item.author}</p>
+              <p class="press-praise-quote">{item.quote}</p>
+              <p class="press-praise-role">{item.role}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section class="press-band" id="press-colophon" aria-labelledby="press-colophon-heading">
+        <p class="press-section-tag" id="press-colophon-heading">[ COLOPHON ]</p>
+        <div class="press-colophon-grid">
+          <div>
+            <div class="press-colophon-row">
+              <span class="press-colophon-label">[ DETAILS ]</span>
+              <ul class="press-colophon-list" data-press-colophon-details>
+                {initialVolume.colophon.details.map((d) => <li>{d}</li>)}
+              </ul>
+            </div>
+            <div class="press-colophon-row">
+              <span class="press-colophon-label">[ TYPEFACES ]</span>
+              <ul class="press-colophon-list" data-press-colophon-typefaces>
+                {initialVolume.colophon.typefaces.map((d) => <li>{d}</li>)}
+              </ul>
+            </div>
+            <div class="press-colophon-row">
+              <span class="press-colophon-label">[ MATERIALS ]</span>
+              <ul class="press-colophon-list" data-press-colophon-materials>
+                {initialVolume.colophon.materials.map((d) => <li>{d}</li>)}
+              </ul>
+            </div>
+            <div class="press-colophon-row">
+              <span class="press-colophon-label">[ TECHNIQUES ]</span>
+              <ul class="press-colophon-list" data-press-colophon-techniques>
+                {initialVolume.colophon.techniques.map((d) => <li>{d}</li>)}
+              </ul>
+            </div>
+          </div>
+
+          <div class="press-specimen-card">
+            <div class="press-specimen-frame">
+              <img data-press-specimen-img src="" alt={`${initialVolume.title} specimen`} />
+            </div>
+            <div class="press-specimen-tabs" data-press-specimen-tabs role="group" aria-label="Colophon specimen plates">
+              <button class="press-specimen-tab" type="button" aria-pressed="true">01</button>
+              <button class="press-specimen-tab" type="button" aria-pressed="false">02</button>
+              <button class="press-specimen-tab" type="button" aria-pressed="false">03</button>
+              <button class="press-specimen-tab" type="button" aria-pressed="false">04</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Bottom-Left 2-Column Library & Sections Popover -->
+  <div class="press-library-popover" data-press-library-popover aria-hidden="true" role="dialog" aria-label="Library and sections">
+    <div class="press-popover-col">
+      <p class="press-popover-heading">Library</p>
+      <ul class="press-popover-list" data-press-library-list></ul>
+    </div>
+    <div class="press-popover-col">
+      <p class="press-popover-heading">Sections</p>
+      <ul class="press-popover-list">
+        <li><button class="press-popover-item" type="button" data-press-menu-books><span>[ B ]ooks · Featured</span><span class="press-popover-item-tag">&uarr;</span></button></li>
+        <li><button class="press-popover-item" type="button" data-press-menu-catalogue><span>[ F ]ull Catalogue Row</span><span class="press-popover-item-tag">&darr;</span></button></li>
+        <li><button class="press-popover-item" type="button" data-press-menu-look><span>[ O ]pen Book</span><span class="press-popover-item-tag">O</span></button></li>
+        <li><button class="press-popover-item" type="button" data-press-menu-details><span>[ D ]etails &amp; Colophon</span><span class="press-popover-item-tag">D</span></button></li>
+        <li><button class="press-popover-item" type="button" data-press-menu-theme><span>[ T ]heme · Morning / Noon / Night</span><span class="press-popover-item-tag">T</span></button></li>
+        <li><button class="press-popover-item" type="button" data-press-credits-open><span>[ C ]redits &amp; Rights</span><span class="press-popover-item-tag">&nearr;</span></button></li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- Fixed Bottom Control Bar -->
+  <footer class="press-bottom-bar">
+    <button
+      class="press-menu-trigger"
+      type="button"
+      data-press-menu-trigger
+      aria-expanded="false"
+      aria-label="Open library menu"
+    >
+      <span>[ &blacktriangleright; ]</span>
+      <span data-press-menu-title>{initialVolume.title}</span>
+    </button>
+
+    <div class="press-bottom-actions">
+      <button class="press-bottom-btn" type="button" data-press-open-book aria-expanded="false">
+        OPEN BOOK [+]
+      </button>
+      <span class="press-bottom-divider" aria-hidden="true"></span>
+      <button class="press-bottom-btn" type="button" data-press-view-details aria-expanded="false">
+        VIEW DETAILS [+]
+      </button>
+    </div>
+  </footer>
+
+  <!-- Credits & Non-Affiliation Dialog -->
+  <dialog class="press-credits-dialog" id="press-credits" aria-labelledby="press-credits-title">
+    <button class="press-credits-close" type="button" data-press-credits-close>[ CLOSE &times; ]</button>
+    <h2 id="press-credits-title">Credits &amp; rights</h2>
+    <p><strong>ZI3T Press</strong> is an independent TypeScript + Three.js study of tactile 3D book browsing, inspired by the refreshed Stripe Press editorial interface.</p>
+    <p>Not affiliated with or endorsed by Stripe. All book covers, painterly backdrops, open-book spreads, colophon specifications, and copy are procedurally authored for this catalogue.</p>
+    <p>Keyboard shortcuts: <code>&larr;</code> / <code>&rarr;</code> switch books or flip spreads · <code>O</code> open book · <code>D</code> details · <code>M</code> magnifier · <code>T</code> theme · <code>Esc</code> step back.</p>
+  </dialog>
+
+  <script>import "../../press/site-entry.ts";</script>
+</body>
+</html>
