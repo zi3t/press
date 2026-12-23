@@ -121,9 +121,9 @@ const volumeCount = String(demoVolumes.length).padStart(2, "0");
             <!-- 3 separate stacked rounded painting cards sliding continuously on vertical scroll -->
             <div class="press-cards-viewport" aria-hidden="true">
               <div class="press-cards-track" data-press-cards-track>
-                <div class="press-featured-card" data-press-card="0"></div>
-                <div class="press-featured-card" data-press-card="1"></div>
-                <div class="press-featured-card" data-press-card="2"></div>
+                <div class="press-featured-card" data-press-card="0"><div class="press-featured-card-media"></div></div>
+                <div class="press-featured-card" data-press-card="1"><div class="press-featured-card-media"></div></div>
+                <div class="press-featured-card" data-press-card="2"><div class="press-featured-card-media"></div></div>
               </div>
             </div>
 
@@ -337,7 +337,8 @@ const volumeCount = String(demoVolumes.length).padStart(2, "0");
 
           <div class="press-specimen-card">
             <div class="press-specimen-frame">
-              <img data-press-specimen-img src="" alt={`${initialVolume.title} specimen`} />
+              <img class="press-specimen-img press-specimen-img--ghost" data-press-specimen-ghost src="" alt="" aria-hidden="true" />
+              <img class="press-specimen-img" data-press-specimen-img src="" alt={`${initialVolume.title} specimen`} />
             </div>
             <div class="press-specimen-tabs" data-press-specimen-tabs role="group" aria-label="Colophon specimen plates">
               <button class="press-specimen-tab" type="button" aria-pressed="true">01</button>

@@ -128,6 +128,7 @@ export const mountNewPressApp = (): void => {
   const colophonMaterials = document.querySelector<HTMLElement>("[data-press-colophon-materials]");
   const colophonTechniques = document.querySelector<HTMLElement>("[data-press-colophon-techniques]");
   const specimenImg = document.querySelector<HTMLImageElement>("[data-press-specimen-img]");
+  const specimenGhost = document.querySelector<HTMLImageElement>("[data-press-specimen-ghost]");
   const specimenTabs = document.querySelector<HTMLElement>("[data-press-specimen-tabs]");
   const creditsDialog = document.querySelector<HTMLDialogElement>("#press-credits");
 
@@ -191,11 +192,18 @@ export const mountNewPressApp = (): void => {
     return plates;
   };
 
-  // Paint all 3 separate stacked rounded painting cards upfront!
+  // Paint all 3 separate stacked rounded painting cards upfront (onto inner parallax media layer!)
+  const setCardBackdrop = (cardEl: HTMLElement | null, bgUrl: string): void => {
+    if (!cardEl) return;
+    const media = cardEl.querySelector<HTMLElement>(".press-featured-card-media") ?? cardEl;
+    if (media.style.backgroundImage !== bgUrl) {
+      media.style.backgroundImage = bgUrl;
+    }
+  };
   featuredCards.forEach((cardEl, idx) => {
     const vol = volumes[idx];
     if (cardEl && vol) {
-      cardEl.style.backgroundImage = `url("${getBackdrop(vol)}")`;
+      setCardBackdrop(cardEl, `url("${getBackdrop(vol)}")`);
     }
   });
 
@@ -273,21 +281,40 @@ export const mountNewPressApp = (): void => {
       const cardIdx = Math.min(FEATURED_VOLUME_COUNT - 1, state.activeIndex);
       const y = -cardIdx * (cachedCardH + 18);
       cardsTrack.style.transform = `translate3d(0, ${y}px, 0)`;
-      // Ensure non-featured volumes (4 & 5) show their own backdrop plate in Details!
+      // Reset card parallax cleanly in Details mode & ensure non-featured volumes show their own backdrop plate
       const vol = volumes[state.activeIndex];
-      const targetCard = featuredCards[cardIdx];
-      if (vol && targetCard) {
-        targetCard.style.backgroundImage = `url("${getBackdrop(vol)}")`;
-      }
+      featuredCards.forEach((cardEl, idx) => {
+        if (!cardEl) return;
+        cardEl.style.transform = "";
+        const media = cardEl.querySelector<HTMLElement>(".press-featured-card-media");
+        if (media) media.style.transform = "translate3d(0, 0, 0) scale(1.02)";
+        if (idx === cardIdx && vol) {
+          setCardBackdrop(cardEl, `url("${getBackdrop(vol)}")`);
+        }
+      });
       return;
     }
 
-    // Restore each of the 3 Featured cards to its own painting when browsing Featured!
+    // Restore each of the 3 Featured cards to its own painting + apply subtle inner-window parallax!
     featuredCards.forEach((cardEl, idx) => {
       const vol = volumes[idx];
-      if (cardEl && vol) {
-        const bg = `url("${getBackdrop(vol)}")`;
-        if (cardEl.style.backgroundImage !== bg) cardEl.style.backgroundImage = bg;
+      if (!cardEl || !vol) return;
+      setCardBackdrop(cardEl, `url("${getBackdrop(vol)}")`);
+      if (prefersReducedMotion) {
+        cardEl.style.transform = "";
+        const media = cardEl.querySelector<HTMLElement>(".press-featured-card-media");
+        if (media) media.style.transform = "";
+        return;
+      }
+      const d = Math.max(-1.25, Math.min(1.25, idx - scrollP));
+      const absD = Math.abs(d);
+      const frameScale = 1 - Math.min(0.024, absD * 0.024);
+      cardEl.style.transform = `scale(${frameScale.toFixed(4)})`;
+      const media = cardEl.querySelector<HTMLElement>(".press-featured-card-media");
+      if (media) {
+        const paraY = Math.max(-8.5, Math.min(8.5, -d * 7.2));
+        const mediaScale = 1.08 - 0.025 * Math.max(0, 1 - absD);
+        media.style.transform = `translate3d(0, ${paraY.toFixed(2)}%, 0) scale(${mediaScale.toFixed(4)})`;
       }
     });
 
@@ -490,12 +517,13 @@ export const mountNewPressApp = (): void => {
     }
   }
 
-  // Build Library Popover Volume Index
+  // Build Library Popover Volume Index with crisp micro-stagger indices
   const libraryButtons: HTMLButtonElement[] = [];
   if (libraryList) {
     libraryList.innerHTML = "";
     volumes.forEach((vol, volIndex) => {
       const li = document.createElement("li");
+      li.style.setProperty("--stagger-i", String(Math.min(volIndex, 10)));
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "press-popover-item";
@@ -545,11 +573,67 @@ export const mountNewPressApp = (): void => {
     }
   };
 
-  const renderSpecimenPlate = (vol: VolumeDefinition, plateIndex: number): void => {
+  // Scroll-triggered reveal observer for lower editorial Praise cards & Colophon rows
+  const editorialRevealObserver =
+    typeof IntersectionObserver !== "undefined" && !prefersReducedMotion
+      ? new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (entry.isIntersecting) {
+                entry.target.classList.add("is-revealed");
+                editorialRevealObserver?.unobserve(entry.target);
+              }
+            }
+          },
+          { threshold: 0.12, rootMargin: "0px 0px -36px 0px" }
+        )
+      : null;
+
+  const observeEditorialReveals = (): void => {
+    const targets = document.querySelectorAll<HTMLElement>(".press-praise-card, .press-colophon-row");
+    targets.forEach((el, idx) => {
+      el.style.setProperty("--reveal-i", String(idx % 4));
+      if (!editorialRevealObserver) {
+        el.classList.add("is-revealed");
+      } else {
+        el.classList.remove("is-revealed");
+        editorialRevealObserver.observe(el);
+      }
+    });
+  };
+
+  // Assign stagger indices to the right-hand Sections list inside the library popover
+  libraryPopover
+    ?.querySelectorAll<HTMLElement>(".press-popover-col:last-child .press-popover-list li")
+    .forEach((li, idx) => {
+      li.style.setProperty("--stagger-i", String(idx));
+    });
+
+  let specimenCrossfadeTimer = 0;
+
+  const renderSpecimenPlate = (vol: VolumeDefinition, plateIndex: number, animate = true): void => {
     const plates = getColophonPlates(vol);
     activeSpecimenIndex = Math.max(0, Math.min(plates.length - 1, plateIndex));
+    const nextUrl = plates[activeSpecimenIndex] ?? "";
     if (specimenImg) {
-      specimenImg.src = plates[activeSpecimenIndex] ?? "";
+      const prevUrl = specimenImg.getAttribute("src") ?? "";
+      const shouldCrossfade = animate && !prefersReducedMotion && prevUrl !== "" && prevUrl !== nextUrl;
+      if (shouldCrossfade && specimenGhost) {
+        window.clearTimeout(specimenCrossfadeTimer);
+        specimenGhost.src = prevUrl;
+        specimenGhost.classList.add("is-visible");
+        specimenImg.classList.remove("is-crossfading");
+        specimenImg.src = nextUrl;
+        void specimenImg.offsetWidth;
+        specimenImg.classList.add("is-crossfading");
+        specimenCrossfadeTimer = window.setTimeout(() => {
+          specimenGhost.classList.remove("is-visible");
+          specimenImg.classList.remove("is-crossfading");
+        }, 300);
+      } else {
+        specimenImg.src = nextUrl;
+        specimenGhost?.classList.remove("is-visible");
+      }
       specimenImg.alt = `${vol.title} — production specimen 0${activeSpecimenIndex + 1}`;
     }
     if (specimenTabs) {
@@ -642,7 +726,8 @@ export const mountNewPressApp = (): void => {
         specimenTabs.appendChild(btn);
       });
     }
-    renderSpecimenPlate(vol, 0);
+    renderSpecimenPlate(vol, 0, false);
+    observeEditorialReveals();
   };
 
   const syncHistory = (mode: "push" | "replace" | "none"): void => {
@@ -801,6 +886,7 @@ export const mountNewPressApp = (): void => {
 
     if (state.detailOpen && !prevDetail) {
       window.scrollTo({ top: 0, behavior: "instant" });
+      observeEditorialReveals();
     } else if ((!state.detailOpen && prevDetail) || (!state.bookOpen && prevBookOpen)) {
       // Restore exact scroll runway stop when closing Details or Open Book
       const p = scrollProgressForState(state);
